@@ -123,5 +123,5 @@ fn web_stylesheet_has_a_class_per_cursor() {
         assert_eq!(&file(&output, &format!("{cursor}.png"))[1..4], b"PNG");
         assert_eq!(&file(&output, &format!("{cursor}@2x.png"))[1..4], b"PNG");
     }
-    assert!(css.contains("url(\"progress.png\") 1 10, progress;"));
+    assert!(css.contains("url(\"progress.png\") 0 9, progress;"));
 }

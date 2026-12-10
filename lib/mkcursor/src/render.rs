@@ -137,8 +137,11 @@ impl Source {
             Source::Svg(_) => {
                 let (width, height) = self.size();
                 // Measure at a high resolution so the crop stays tight at large
-                // sizes.
-                let oversample = (CONTENT_PROBE_SIZE / width.max(height)).max(1.0);
+                // sizes, and at a whole number of pixels per unit so edges
+                // drawn on whole or half units are measured exactly. A
+                // fractional grid rounds them outwards, which leaves an empty
+                // row or column at the largest sizes.
+                let oversample = (CONTENT_PROBE_SIZE / width.max(height)).floor().max(1.0);
                 let bitmap = self.rasterize(
                     (0.0, 0.0),
                     oversample,
