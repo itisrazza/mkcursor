@@ -18,13 +18,13 @@ mod xcursor;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error("cursor `{cursor}`: {source}")]
+    #[error("cursor `{cursor}`")]
     Render {
         cursor: String,
         source: crate::render::Error,
     },
 
-    #[error("writing {path}: {source}")]
+    #[error("writing {path}")]
     Write {
         path: PathBuf,
         source: std::io::Error,

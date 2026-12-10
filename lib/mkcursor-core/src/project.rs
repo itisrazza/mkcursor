@@ -7,11 +7,11 @@ use crate::Assignment;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error("{0}")]
+    #[error(transparent)]
     Io(#[from] std::io::Error),
-    #[error("{0}")]
+    #[error(transparent)]
     TomlSer(#[from] toml::ser::Error),
-    #[error("{0}")]
+    #[error(transparent)]
     TomlDe(#[from] toml::de::Error),
     #[error(
         "project file version {found} isn't supported; this version of mkcursor reads version {}",

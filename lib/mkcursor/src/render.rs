@@ -11,16 +11,16 @@ use crate::{
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error("reading {path}: {source}")]
+    #[error("reading {path}")]
     Read {
         path: PathBuf,
         source: std::io::Error,
     },
 
-    #[error("parsing SVG {path}: {source}")]
+    #[error("parsing SVG {path}")]
     Svg { path: PathBuf, source: usvg::Error },
 
-    #[error("decoding image {path}: {source}")]
+    #[error("decoding image {path}")]
     Image {
         path: PathBuf,
         source: image::ImageError,
@@ -29,8 +29,8 @@ pub enum Error {
     #[error("{path} has no size")]
     Empty { path: PathBuf },
 
-    #[error("encoding PNG: {0}")]
-    EncodePng(image::ImageError),
+    #[error("encoding PNG")]
+    EncodePng(#[source] image::ImageError),
 }
 
 /// A decoded source image.

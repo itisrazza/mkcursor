@@ -329,7 +329,7 @@ pub enum Error {
     #[error("project file ({PROJECT_FILE}) not found")]
     ProjectFileNotFound,
 
-    #[error("invalid project file: {0}")]
+    #[error("invalid project file")]
     ProjectFileInvalid(#[from] crate::core::project::Error),
 
     #[error("cursor `{cursor}`: {reason}")]
@@ -348,7 +348,7 @@ pub enum Error {
     #[error("cursor `{cursor}`: no image found (tried {tried:?}); set `file` or `frames`")]
     ImageNotFound { cursor: String, tried: Vec<PathBuf> },
 
-    #[error("{0}")]
+    #[error(transparent)]
     Io(#[from] std::io::Error),
 }
 
