@@ -2,13 +2,11 @@ use std::{fmt::Display, str::FromStr};
 
 use serde::{Deserialize, Serialize};
 
-pub mod export;
 pub mod project;
 
 // Platforms
 pub mod freedesktop;
 pub mod macos;
-pub mod web;
 pub mod windows;
 
 /// A straight-alpha RGBA8 image.

@@ -184,28 +184,6 @@ impl Display for Assignment {
     }
 }
 
-/// See [MSDN article](https://learn.microsoft.com/en-us/windows/win32/menurc/about-cursors#cursor-sizes).
-#[derive(Debug, Clone, Copy)]
-pub enum ImageSize {
-    Size32,
-    Size48,
-    Size64,
-    Size96,
-    Size128,
-}
-
-impl ImageSize {
-    pub fn size(self) -> usize {
-        match self {
-            ImageSize::Size32 => 32,
-            ImageSize::Size48 => 48,
-            ImageSize::Size64 => 64,
-            ImageSize::Size96 => 96,
-            ImageSize::Size128 => 128,
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
