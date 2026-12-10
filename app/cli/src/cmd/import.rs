@@ -7,7 +7,9 @@ use crate::Context;
 
 #[derive(clap::Args, Clone)]
 pub struct Args {
-    #[arg(help = "The pack to import: an Xcursor theme folder")]
+    #[arg(
+        help = "The pack to import: an Xcursor theme folder, or a folder with a Windows scheme's .inf file"
+    )]
     path: PathBuf,
 
     #[arg(long, help = "Folder to write the new project into")]

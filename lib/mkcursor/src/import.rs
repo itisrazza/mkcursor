@@ -59,7 +59,9 @@ pub struct Imported {
 /// project into `into`. `fallback_name` names the pack if its files don't,
 /// such as after its folder.
 ///
-/// Recognises an Xcursor theme folder (`index.theme` or `cursors/`).
+/// Recognises an Xcursor theme folder (`index.theme` or `cursors/`), and a
+/// Windows cursor scheme (an `.inf` file with the `.cur` and `.ani` files it
+/// lists).
 pub fn import(
     source: &dyn ProjectStore,
     fallback_name: &str,
@@ -73,11 +75,17 @@ pub fn import(
         || source
             .list(Path::new("cursors"))
             .is_ok_and(|files| !files.is_empty());
-    if !is_xcursor {
-        return Err(Error::Unrecognized);
+    match (is_xcursor, windows::recognize(source)) {
+        (true, _) => finish(xcursor::read(source, fallback_name)?, into),
+        (false, true) => finish(windows::read(source, fallback_name)?, into),
+        (false, false) => Err(Error::Unrecognized),
     }
+}
 
-    let (pack, mut warnings) = xcursor::read(source, fallback_name)?;
+fn finish<S: Slot>(
+    (pack, mut warnings): (Pack<S>, Vec<Warning>),
+    into: &mut dyn ProjectStore,
+) -> Result<Imported, Error> {
     warnings.extend(write(&pack, into)?);
     Ok(Imported {
         target: pack.target,
@@ -89,9 +97,23 @@ pub fn import(
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error(
-        "found no pack to import: expected an Xcursor theme folder (with `index.theme` or `cursors/`)"
+        "found no pack to import: expected an Xcursor theme folder (with `index.theme` or `cursors/`), or a Windows cursor scheme (an `.inf` file and its cursors)"
     )]
     Unrecognized,
+
+    #[error(
+        "found Windows cursors but no `.inf` file saying which role each fills; add the scheme's `install.inf` (mkcursor doesn't guess roles from file names)"
+    )]
+    NoScheme,
+
+    #[error("found several `.inf` files ({}); import a folder with only one, or name it `install.inf`", files.join(", "))]
+    SeveralSchemes { files: Vec<String> },
+
+    #[error("reading `{file}`")]
+    Decode {
+        file: String,
+        source: mkcursor_core::decode::Error,
+    },
 
     #[error("the folder already holds a project ({PROJECT_FILE}); import into a new folder")]
     ProjectExists,

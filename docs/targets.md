@@ -4,7 +4,7 @@ A target is a format mkcursor writes, named after the format rather than the ope
 
 | Key | Format | Roles | Encode | Decode |
 | --- | --- | --- | --- | --- |
-| `windows` | `.cur` / `.ani` files and an `install.inf` scheme | `windows::Role` | `cur`, `ani`, `install_inf` | `cur`, `ani` |
+| `windows` | `.cur` / `.ani` files and an `install.inf` scheme | `windows::Role` | `cur`, `ani`, `install_inf` | `cur`, `ani`, `install_inf` |
 | `macursor` | A MaCursor `.cursor` theme (XML property list) | `macursor::Role` | `theme` | — |
 | `xcursor` | An Xcursor theme folder | `xcursor::Role` | `cursor`, `index_theme` | `cursor`, `index_theme` |
 | `web` | PNGs and a stylesheet | `Assignment` directly | in `lib/mkcursor` | — |
@@ -37,7 +37,7 @@ The exporter that renders artwork and calls the encoders is in `lib/mkcursor/src
 
 - `.cur` is an ICO directory of type 2, with the hotspot where an icon has planes and bit count. Images are 32-bit BGRA DIBs with an AND mask, which every Windows since XP reads; older cursors are 1, 4, 8 or 24-bit with a palette and rely on the mask for transparency. Vista and later also allow PNG images inside the directory; `windows::Image` keeps those encoded so `mkcursor-core` needs no image library, and `mkcursor` decodes them (`import::windows::frame`).
 - `.ani` is RIFF `ACON`: an `anih` header, optional `rate` (per-step durations in 1/60 s "jiffies") and `seq ` (per-step frame indices), and a `fram` list of `icon` chunks, each a whole `.cur`. Title and author go in an `INFO` list (`INAM`, `IART`).
-- Scheme value order follows `HKCU\Control Panel\Cursors\Schemes`.
+- Scheme value order follows `HKCU\Control Panel\Cursors\Schemes`. Packs from before Windows 10 list 15 files, without `pin` and `person`. Hand-written `.inf` files usually name each file through a `[Strings]` key; Setup matches those keys without regard to case, as it does file names.
 - Sources: [About cursors](https://learn.microsoft.com/en-us/windows/win32/menurc/about-cursors), [ICO/CUR layout notes](https://gist.github.com/david-ly/687922256a5c6a7b7b98a52980a984a1).
 
 ### MaCursor

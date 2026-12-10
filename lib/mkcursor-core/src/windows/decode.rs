@@ -1,4 +1,4 @@
-use super::{Animation, CursorFrame, Image, PNG_SIGNATURE};
+use super::{Animation, CursorFrame, Image, PNG_SIGNATURE, Role};
 use crate::{
     Bitmap,
     decode::{Error, bytes, i32_at, u16_at, u32_at},
@@ -269,6 +269,121 @@ pub fn ani(data: &[u8]) -> Result<Animation, Error> {
     })
 }
 
+/// Reads the cursor scheme an INF file registers, as
+/// [`encode::install_inf`](super::encode::install_inf) takes it: the
+/// scheme's name, and each role's file name.
+///
+/// The scheme is the `HKCU,"Control Panel\Cursors\Schemes"` line, whose
+/// value lists files by position in [`Role::SCHEME_ORDER`]. `%key%` is
+/// replaced from `[Strings]` (keys ignore case), and `%%` is a `%`. Only file
+/// names are kept: Setup puts them in the scheme's folder, whatever their
+/// path says. Shorter lists, from before Windows 10 added roles, leave the
+/// later roles empty.
+pub fn install_inf(text: &str) -> Result<(String, Vec<(Role, String)>), Error> {
+    let mut section = String::new();
+    let mut strings: Vec<(String, String)> = Vec::new();
+    let mut scheme: Option<Vec<String>> = None;
+
+    for line in text.lines().map(str::trim) {
+        if let Some(name) = line
+            .strip_prefix('[')
+            .and_then(|line| line.strip_suffix(']'))
+        {
+            section = name.trim().to_ascii_lowercase();
+            continue;
+        }
+        if line.is_empty() || line.starts_with(';') {
+            continue;
+        }
+        if section == "strings" {
+            if let Some((key, value)) = line.split_once('=') {
+                strings.push((key.trim().to_ascii_lowercase(), unquote(value.trim())));
+            }
+            continue;
+        }
+
+        let fields: Vec<String> = fields(line).iter().map(|field| unquote(field)).collect();
+        let is_scheme = fields.len() >= 5
+            && fields[0].eq_ignore_ascii_case("HKCU")
+            && fields[1].eq_ignore_ascii_case("Control Panel\\Cursors\\Schemes");
+        if is_scheme {
+            scheme = Some(fields);
+        }
+    }
+
+    let fields = scheme.ok_or(Error::Invalid {
+        what: "INF without a cursor scheme",
+        offset: 0,
+    })?;
+    let expand = |text: &str| expand(text, &strings);
+    let files = Role::SCHEME_ORDER
+        .iter()
+        .zip(fields[4].split(','))
+        .filter_map(|(&role, entry)| {
+            let path = expand(entry.trim());
+            let file = path.rsplit(['\\', '/']).next().unwrap_or_default().trim();
+            (!file.is_empty()).then(|| (role, file.to_string()))
+        })
+        .collect();
+    Ok((expand(&fields[2]), files))
+}
+
+/// Splits an INF line at commas outside quotes.
+fn fields(line: &str) -> Vec<&str> {
+    let mut fields = Vec::new();
+    let (mut start, mut quoted) = (0, false);
+    for (index, character) in line.char_indices() {
+        match character {
+            '"' => quoted = !quoted,
+            ',' if !quoted => {
+                fields.push(line[start..index].trim());
+                start = index + 1;
+            }
+            _ => {}
+        }
+    }
+    fields.push(line[start..].trim());
+    fields
+}
+
+/// Removes a value's quotes, where `""` stands for one quote.
+fn unquote(value: &str) -> String {
+    match value
+        .strip_prefix('"')
+        .and_then(|value| value.strip_suffix('"'))
+    {
+        Some(inner) => inner.replace("\"\"", "\""),
+        None => value.to_string(),
+    }
+}
+
+/// Replaces `%key%` from `strings` and `%%` with `%`. Unknown keys, such as
+/// directory IDs like `%10%`, are kept.
+fn expand(text: &str, strings: &[(String, String)]) -> String {
+    let mut expanded = String::new();
+    let mut rest = text;
+    while let Some(start) = rest.find('%') {
+        expanded.push_str(&rest[..start]);
+        let after = &rest[start + 1..];
+        let Some(end) = after.find('%') else {
+            expanded.push_str(&rest[start..]);
+            return expanded;
+        };
+        let key = &after[..end];
+        match strings
+            .iter()
+            .find(|(candidate, _)| candidate.eq_ignore_ascii_case(key))
+        {
+            _ if key.is_empty() => expanded.push('%'),
+            Some((_, value)) => expanded.push_str(&value.replace("%%", "%")),
+            None => expanded.push_str(&rest[start..start + end + 2]),
+        }
+        rest = &after[end + 1..];
+    }
+    expanded.push_str(rest);
+    expanded
+}
+
 /// A RIFF chunk, with its body's offset in the data it was read from.
 struct Chunk<'a> {
     id: [u8; 4],
@@ -524,6 +639,69 @@ mod tests {
         ];
         for (description, data) in cases {
             assert!(ani(&data).is_err(), "{description}");
+        }
+    }
+
+    #[test]
+    fn install_inf_round_trips_through_the_encoder() {
+        let files = |entries: &[(Role, &str)]| -> Vec<(Role, String)> {
+            entries
+                .iter()
+                .map(|(role, file)| (*role, file.to_string()))
+                .collect()
+        };
+        let cases = [
+            ("Razza Cursors", files(&[(Role::Arrow, "default.cur")])),
+            (
+                "100% \"Cursors\"",
+                files(&[
+                    (Role::Arrow, "default.cur"),
+                    (Role::AppStarting, "wait.ani"),
+                    (Role::Wait, "wait.ani"),
+                    (Role::Hand, "50% pointer.cur"),
+                    (Role::Person, "person.cur"),
+                ]),
+            ),
+            ("Empty", files(&[])),
+        ];
+        for (scheme, files) in cases {
+            let inf = encode::install_inf(scheme, &files);
+            assert_eq!(
+                install_inf(&inf),
+                Ok((scheme.to_string(), files.clone())),
+                "{scheme}"
+            );
+        }
+    }
+
+    #[test]
+    fn install_inf_reads_older_hand_written_schemes() {
+        let inf = "; A scheme from before Windows 10\r\n\
+            [Version]\r\nsignature=\"$CHICAGO$\"\r\n\r\n\
+            [scheme.reg]\r\n\
+            HKCU , \"Control Panel\\Cursors\\Schemes\" , \"%Name%\" ,, \"%10%\\%Dir%\\%Arrow%,,%10%\\%Dir%\\%BUSY%, , %10%\\%Dir%\\unlisted.cur\"\r\n\r\n\
+            [Strings]\r\nDir = \"Cursors\\Old\"\r\nname = \"Old, \"\"quoted\"\"\"\r\narrow=\"Old arrow.cur\"\r\nbusy = old busy.ani\r\n";
+        let (scheme, files) = install_inf(inf).expect("scheme reads");
+        assert_eq!(scheme, "Old, \"quoted\"");
+        assert_eq!(
+            files,
+            [
+                (Role::Arrow, "Old arrow.cur".to_string()),
+                (Role::AppStarting, "old busy.ani".to_string()),
+                (Role::Cross, "unlisted.cur".to_string()),
+            ]
+        );
+    }
+
+    #[test]
+    fn install_inf_needs_a_scheme() {
+        let cases = [
+            "",
+            "[Version]\nsignature=\"$CHICAGO$\"",
+            "HKCU,\"Control Panel\\Cursors\",\"Arrow\",,\"a.cur\"",
+        ];
+        for inf in cases {
+            assert!(install_inf(inf).is_err(), "{inf:?}");
         }
     }
 

@@ -273,6 +273,41 @@ fn import_turns_a_built_theme_back_into_a_project() {
 }
 
 #[test]
+fn import_reads_a_windows_scheme() {
+    let project = small_project("import-windows-source");
+    let built = scratch("import-windows-built");
+    let output = mkcursor(&[
+        "--project",
+        path(&project),
+        "build",
+        "--target",
+        "windows",
+        "--output",
+        path(&built),
+    ]);
+    assert!(output.status.success(), "{}", stderr(&output));
+
+    let into = scratch("import-windows-into");
+    let output = mkcursor(&[
+        "import",
+        path(&built.join("windows")),
+        "--into",
+        path(&into),
+    ]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert!(
+        stdout(&output).starts_with("Imported the Windows pack \"Small\" into "),
+        "{}",
+        stdout(&output)
+    );
+    assert!(into.join("default.png").is_file());
+    assert!(
+        into.join("default@1.5x.png").is_file(),
+        "48 px is 1.5x of 32"
+    );
+}
+
+#[test]
 fn reports_bad_input() {
     let missing_version = scratch("missing-version");
     fs::write(

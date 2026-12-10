@@ -50,7 +50,12 @@ mkcursor import ~/.local/share/icons/Some-Theme --into some-theme
 mkcursor --project some-theme build
 ```
 
-It reads an Xcursor theme folder (one with `index.theme` and `cursors/`) and writes its images as PNGs, with a `mkcursor.toml` that gives each cursor the same roles. The project is named after the theme. Files in `cursors/` that aren't Xcursor cursors, or whose names mkcursor doesn't know, are skipped with a warning. `--into` must not already hold a project.
+It reads:
+
+- **An Xcursor theme folder**, one with `index.theme` and `cursors/`. Files in `cursors/` that aren't Xcursor cursors, or whose names mkcursor doesn't know, are skipped with a warning.
+- **A Windows cursor scheme**: a folder with an `.inf` file (such as the `install.inf` mkcursor builds) and the `.cur` and `.ani` files it lists. Each cursor's role comes from the scheme the `.inf` registers, never from file names, so a folder of cursors without one can't be imported. If there are several `.inf` files, the one named `install.inf` is used.
+
+It writes the images as PNGs, with a `mkcursor.toml` that gives each cursor the same roles. The project is named after the pack. `--into` must not already hold a project.
 
 ## Drawing cursors
 

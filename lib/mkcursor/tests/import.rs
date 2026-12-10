@@ -249,3 +249,148 @@ fn reports_pngs_that_dont_decode() {
     let error = import::windows::frame("broken.cur", broken).unwrap_err();
     assert_eq!(error.to_string(), "decoding an image in `broken.cur`");
 }
+
+fn cursor_file(shade: u8) -> Vec<u8> {
+    use mkcursor::core::{Bitmap, Frame, windows::encode};
+    let frame = |size: u32| Frame {
+        bitmap: Bitmap {
+            width: size,
+            height: size,
+            rgba: [shade, 0, 0, 255].repeat((size * size) as usize),
+        },
+        hotspot: (1, 1),
+        duration_ms: 0,
+    };
+    encode::cur(&[frame(32).into(), frame(48).into()])
+}
+
+#[test]
+fn imports_a_windows_scheme_mkcursor_built() {
+    let original = example_project();
+    let build = Build::new(&original).unwrap();
+    let mut scheme = MemoryStore::new();
+    build.export(Target::Windows, &mut scheme).unwrap();
+
+    let mut into = MemoryStore::new();
+    let imported = import::import(&scheme, "fallback", &mut into).expect("scheme imports");
+    assert_eq!(imported.target, Target::Windows);
+    assert_eq!(imported.name, "Razza Cursors");
+    assert_eq!(imported.warnings, []);
+
+    let project = Project::open_with(into).expect("imported project opens");
+    roles::validate(&project).expect("imported project is valid");
+    // Only `.ani` files name an author, and the example has none.
+    assert_eq!(project.metadata.author, "");
+
+    let before = roles::plan(&original, Target::Windows);
+    let after = roles::plan(&project, Target::Windows);
+    for (old, new) in before.iter().zip(&after) {
+        assert_eq!(old.fill.is_some(), new.fill.is_some(), "{}", old.role);
+    }
+}
+
+#[test]
+fn imports_an_older_hand_written_scheme() {
+    let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data");
+    let mut scheme = MemoryStore::new();
+    scheme
+        .put(
+            Path::new("Old Scheme.inf"),
+            &std::fs::read(data.join("older-scheme.inf")).unwrap(),
+        )
+        .unwrap();
+    let cursors = [
+        ("old arrow.CUR", 1),
+        ("Old Help.cur", 2),
+        ("Old Beam.cur", 3),
+        ("Old Link.cur", 4),
+        ("Old Move.cur", 5),
+        ("Not In The Scheme.cur", 6),
+    ];
+    for (file, shade) in cursors {
+        scheme.put(Path::new(file), &cursor_file(shade)).unwrap();
+    }
+    let busy = mkcursor::core::windows::encode::ani(&mkcursor::core::windows::Animation {
+        title: "Working".into(),
+        author: "Old Author".into(),
+        steps: (0..2)
+            .map(|step| {
+                mkcursor::core::windows::decode::cur(&cursor_file(10 + step))
+                    .unwrap()
+                    .into_iter()
+                    .map(|mut frame| {
+                        frame.duration_ms = 100;
+                        frame
+                    })
+                    .collect()
+            })
+            .collect(),
+    });
+    scheme.put(Path::new("Old Working.ani"), &busy).unwrap();
+
+    let mut into = MemoryStore::new();
+    let imported = import::import(&scheme, "fallback", &mut into).expect("scheme imports");
+    assert_eq!(imported.name, "Old Scheme");
+    assert_eq!(
+        imported.warnings,
+        [Warning::Skipped {
+            file: "Old Missing.cur".into(),
+            reason: "the scheme names it, but it isn't in the folder".into(),
+        }]
+    );
+
+    let project = Project::open_with(into).expect("imported project opens");
+    roles::validate(&project).expect("imported project is valid");
+    assert_eq!(project.metadata.author, "Old Author");
+
+    let plan = roles::plan(&project, Target::Windows);
+    let filled: Vec<(&str, &str)> = plan
+        .iter()
+        .filter_map(|row| {
+            row.fill
+                .as_ref()
+                .map(|(cursor, _)| (row.role, cursor.as_str()))
+        })
+        .collect();
+    assert_eq!(
+        filled,
+        [
+            ("arrow", "default"),
+            ("help", "help"),
+            ("app-starting", "progress"),
+            ("wait", "progress"),
+            ("ibeam", "text"),
+            ("size-all", "move"),
+            ("hand", "pointer"),
+        ]
+    );
+}
+
+#[test]
+fn needs_one_scheme_to_import_windows_cursors() {
+    let mut no_inf = MemoryStore::new();
+    no_inf.put(Path::new("arrow.cur"), &cursor_file(1)).unwrap();
+    let error = import::import(&no_inf, "x", &mut MemoryStore::new()).unwrap_err();
+    assert!(matches!(error, import::Error::NoScheme), "{error}");
+    assert!(
+        error
+            .to_string()
+            .contains("doesn't guess roles from file names")
+    );
+
+    let mut several = MemoryStore::new();
+    several.put(Path::new("a.inf"), b"").unwrap();
+    several.put(Path::new("b.inf"), b"").unwrap();
+    let error = import::import(&several, "x", &mut MemoryStore::new()).unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "found several `.inf` files (a.inf, b.inf); import a folder with only one, or name it `install.inf`"
+    );
+
+    let mut no_scheme = MemoryStore::new();
+    no_scheme
+        .put(Path::new("setup.inf"), b"[Version]\r\n")
+        .unwrap();
+    let error = import::import(&no_scheme, "x", &mut MemoryStore::new()).unwrap_err();
+    assert!(matches!(error, import::Error::Decode { .. }), "{error}");
+}
