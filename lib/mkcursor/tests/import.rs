@@ -1,11 +1,11 @@
 //! Importing packs mkcursor built, and hand-made quirks of real ones.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use mkcursor::{
     export::Build,
     import::{self, Warning},
-    io::{DirectoryStore, MemoryStore, ProjectStore},
+    io::{MemoryStore, ProjectStore},
     project::{PROJECT_FILE, Project},
     roles,
     target::Target,
@@ -25,18 +25,6 @@ fn subfolder(store: &MemoryStore, prefix: &str) -> MemoryStore {
         }
     }
     folder
-}
-
-/// An empty folder under `target/` for one test.
-fn scratch(name: &str) -> PathBuf {
-    let path = Path::new(env!("CARGO_TARGET_TMPDIR"))
-        .join("import")
-        .join(name);
-    if path.exists() {
-        std::fs::remove_dir_all(&path).unwrap();
-    }
-    std::fs::create_dir_all(&path).unwrap();
-    path
 }
 
 fn example_theme() -> MemoryStore {
@@ -150,34 +138,55 @@ fn prefers_the_standard_name_when_aliases_differ() {
     );
 }
 
+/// Symbolic links, which only Unix makes without special rights.
 #[cfg(unix)]
-#[test]
-fn follows_symbolic_links_between_aliases() {
-    let root = scratch("links");
-    let mut store = DirectoryStore::new(&root);
-    let theme = example_theme();
-    for name in ["index.theme", "cursors/default"] {
-        store
-            .put(Path::new(name), &theme.get(Path::new(name)).unwrap())
-            .unwrap();
+mod symlinks {
+    use std::path::PathBuf;
+
+    use mkcursor::io::DirectoryStore;
+
+    use super::*;
+
+    /// An empty folder under `target/` for one test.
+    fn scratch(name: &str) -> PathBuf {
+        let path = Path::new(env!("CARGO_TARGET_TMPDIR"))
+            .join("import")
+            .join(name);
+        if path.exists() {
+            std::fs::remove_dir_all(&path).unwrap();
+        }
+        std::fs::create_dir_all(&path).unwrap();
+        path
     }
-    std::fs::create_dir(root.join("cursors/folder")).unwrap();
-    std::os::unix::fs::symlink("default", root.join("cursors/left_ptr")).unwrap();
-    std::os::unix::fs::symlink("missing", root.join("cursors/arrow")).unwrap();
 
-    let mut listed = store.list(Path::new("cursors")).unwrap();
-    listed.sort();
-    assert_eq!(
-        listed,
-        [
-            PathBuf::from("cursors/default"),
-            PathBuf::from("cursors/left_ptr")
-        ]
-    );
+    #[test]
+    fn follows_symbolic_links_between_aliases() {
+        let root = scratch("links");
+        let mut store = DirectoryStore::new(&root);
+        let theme = example_theme();
+        for name in ["index.theme", "cursors/default"] {
+            store
+                .put(Path::new(name), &theme.get(Path::new(name)).unwrap())
+                .unwrap();
+        }
+        std::fs::create_dir(root.join("cursors/folder")).unwrap();
+        std::os::unix::fs::symlink("default", root.join("cursors/left_ptr")).unwrap();
+        std::os::unix::fs::symlink("missing", root.join("cursors/arrow")).unwrap();
 
-    let into = scratch("links-project");
-    let imported = import::import(&store, "x", &mut DirectoryStore::new(&into)).unwrap();
-    assert_eq!(imported.warnings, []);
-    let project = Project::open(into.as_path()).unwrap();
-    assert_eq!(project.cursors.keys().collect::<Vec<_>>(), ["default"]);
+        let mut listed = store.list(Path::new("cursors")).unwrap();
+        listed.sort();
+        assert_eq!(
+            listed,
+            [
+                PathBuf::from("cursors/default"),
+                PathBuf::from("cursors/left_ptr")
+            ]
+        );
+
+        let into = scratch("links-project");
+        let imported = import::import(&store, "x", &mut DirectoryStore::new(&into)).unwrap();
+        assert_eq!(imported.warnings, []);
+        let project = Project::open(into.as_path()).unwrap();
+        assert_eq!(project.cursors.keys().collect::<Vec<_>>(), ["default"]);
+    }
 }
