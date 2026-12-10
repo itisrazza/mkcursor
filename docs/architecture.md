@@ -27,7 +27,11 @@ All file access in `mkcursor` goes through `ProjectStore` (`DirectoryStore`, `Me
 4. **Fill roles.** For each target, `roles::fill` picks the cursor for every role: an explicit `target.<key>` claim, then a direct `assign`, then fallbacks in the order the target lists them. `mkcursor map` prints the same decision through `roles::plan`.
 5. **Encode.** `Build::export` hands the fills and artwork to the target's exporter in `lib/mkcursor/src/export/`, which renders the sizes the target needs and calls the target's `encode` module in `mkcursor-core`. Anything a target can't represent comes back as an `export::Warning`, not an error.
 
-Importing will run this backwards: a target's `decode` module reads the files, and the importer writes an ordinary project (images and a `mkcursor.toml`) through a `ProjectStore`. That project then builds for any other target.
+Importing runs this backwards: a target's `decode` module reads the files into frames, and `import::write` turns them into an ordinary project (PNGs and a `mkcursor.toml`) through a `ProjectStore`. That project then builds for any other target.
+
+- Images at the target's nominal size (24 px for Xcursor, 32 px for Windows) become 1x; other sizes become `<file>@<scale>x.png`, with a `scales` entry when their hotspot isn't the 1x one times the scale.
+- Roles with identical images share one cursor. It takes the direct assignment most of its roles accept, and claims with `target.<key>` the roles that assignment wouldn't give it. An assignment already taken, or a role with no assignment, becomes a claim, never a second `assign`.
+- Anything a project can't hold exactly, such as uneven frame durations, comes back as an `import::Warning`.
 
 ## Vocabulary
 
