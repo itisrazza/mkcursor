@@ -7,8 +7,13 @@
 //! Roles whose images are identical share one cursor. Each cursor takes the
 //! direct assignment of one of its roles, and claims with `target.<key>` any
 //! role that assignment wouldn't give it, such as roles only the target has.
+//!
+//! [`import()`] finds which target a folder holds and does both steps.
 
-use std::{fmt, path::PathBuf};
+use std::{
+    fmt,
+    path::{Path, PathBuf},
+};
 
 use image::{RgbaImage, imageops::FilterType};
 use indexmap::IndexMap;
@@ -38,8 +43,64 @@ pub struct Pack<S> {
     pub cursors: Vec<(S, Vec<Vec<Frame>>)>,
 }
 
+pub mod xcursor;
+
+/// What [`import()`] found.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Imported {
+    pub target: Target,
+    /// The pack's name, which the project takes.
+    pub name: String,
+    pub warnings: Vec<Warning>,
+}
+
+/// Reads the pack in `source`, whichever target it's for, and writes it as a
+/// project into `into`. `fallback_name` names the pack if its files don't,
+/// such as after its folder.
+///
+/// Recognises an Xcursor theme folder (`index.theme` or `cursors/`).
+pub fn import(
+    source: &dyn ProjectStore,
+    fallback_name: &str,
+    into: &mut dyn ProjectStore,
+) -> Result<Imported, Error> {
+    if into.get(Path::new(PROJECT_FILE)).is_ok() {
+        return Err(Error::ProjectExists);
+    }
+
+    let is_xcursor = source.get(Path::new("index.theme")).is_ok()
+        || source
+            .list(Path::new("cursors"))
+            .is_ok_and(|files| !files.is_empty());
+    if !is_xcursor {
+        return Err(Error::Unrecognized);
+    }
+
+    let (pack, mut warnings) = xcursor::read(source, fallback_name)?;
+    warnings.extend(write(&pack, into)?);
+    Ok(Imported {
+        target: pack.target,
+        name: pack.name,
+        warnings,
+    })
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
+    #[error(
+        "found no pack to import: expected an Xcursor theme folder (with `index.theme` or `cursors/`)"
+    )]
+    Unrecognized,
+
+    #[error("the folder already holds a project ({PROJECT_FILE}); import into a new folder")]
+    ProjectExists,
+
+    #[error("reading {path}")]
+    Read {
+        path: PathBuf,
+        source: std::io::Error,
+    },
+
     #[error("writing {path}")]
     Write {
         path: PathBuf,
@@ -68,6 +129,10 @@ pub enum Warning {
     MissingSize { cursor: String, size: u32 },
     /// The cursor had no images at all.
     Empty { role: String },
+    /// A file in the pack was left out.
+    Skipped { file: String, reason: String },
+    /// Two files for one role hold different images; only `kept` is used.
+    Differs { file: String, kept: String },
 }
 
 impl fmt::Display for Warning {
@@ -89,6 +154,11 @@ impl fmt::Display for Warning {
                 "`{cursor}` is left without its {size} px images: only some frames have one"
             ),
             Warning::Empty { role } => write!(f, "`{role}` is skipped: it has no images"),
+            Warning::Skipped { file, reason } => write!(f, "`{file}` is skipped: {reason}"),
+            Warning::Differs { file, kept } => write!(
+                f,
+                "`{file}` is skipped: it fills the same role as `{kept}` with different images"
+            ),
         }
     }
 }
@@ -416,6 +486,13 @@ fn put_png(
     put(store, path, &png)
 }
 
+fn read_file(store: &dyn ProjectStore, path: &Path) -> Result<Vec<u8>, Error> {
+    store.get(path).map_err(|source| Error::Read {
+        path: path.to_path_buf(),
+        source,
+    })
+}
+
 fn put(store: &mut dyn ProjectStore, path: PathBuf, data: &[u8]) -> Result<(), Error> {
     store
         .put(&path, data)
@@ -725,6 +802,20 @@ mod tests {
                     role: "wait".into(),
                 },
                 "`wait` is skipped: it has no images",
+            ),
+            (
+                Warning::Skipped {
+                    file: "notes.txt".into(),
+                    reason: "not Xcursor data".into(),
+                },
+                "`notes.txt` is skipped: not Xcursor data",
+            ),
+            (
+                Warning::Differs {
+                    file: "left_ptr".into(),
+                    kept: "default".into(),
+                },
+                "`left_ptr` is skipped: it fills the same role as `default` with different images",
             ),
         ];
         for (warning, expected) in cases {

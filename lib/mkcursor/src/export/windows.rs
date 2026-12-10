@@ -6,7 +6,7 @@ use crate::{io::ProjectStore, roles, target::Target};
 /// Sizes Windows picks from as the cursor size setting changes.
 const SIZES: &[u32] = &[32, 48, 64, 96, 128];
 /// The size of a cursor at 100% scale.
-const NOMINAL: u32 = 32;
+pub(crate) const NOMINAL: u32 = 32;
 
 pub fn export(build: &Build, output: &mut dyn ProjectStore) -> Result<Vec<Warning>, Error> {
     let fills = roles::fill::<Role>(build.project, Target::Windows);

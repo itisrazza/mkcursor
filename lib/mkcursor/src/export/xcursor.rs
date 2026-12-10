@@ -8,7 +8,7 @@ use crate::{io::ProjectStore, roles, target::Target};
 /// Common cursor sizes across GNOME, KDE and XFCE scaling settings.
 const SIZES: &[u32] = &[24, 32, 48, 64, 96];
 /// The default `XCURSOR_SIZE`.
-const NOMINAL: u32 = 24;
+pub(crate) const NOMINAL: u32 = 24;
 
 pub fn export(build: &Build, output: &mut dyn ProjectStore) -> Result<Vec<Warning>, Error> {
     let metadata = &build.project.metadata;

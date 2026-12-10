@@ -41,6 +41,17 @@ The [`example`](example) folder is a small project to try it on.
 - **Linux**: copy the theme folder to `~/.local/share/icons` (or `~/.icons`) and select it in your desktop's settings.
 - **Web**: serve the folder's files, link `cursors.css`, and add the classes to elements.
 
+### Importing a pack
+
+`mkcursor import` turns a cursor pack someone already built into a new project, so it can be built for other targets:
+
+```sh
+mkcursor import ~/.local/share/icons/Some-Theme --into some-theme
+mkcursor --project some-theme build
+```
+
+It reads an Xcursor theme folder (one with `index.theme` and `cursors/`) and writes its images as PNGs, with a `mkcursor.toml` that gives each cursor the same roles. The project is named after the theme. Files in `cursors/` that aren't Xcursor cursors, or whose names mkcursor doesn't know, are skipped with a warning. `--into` must not already hold a project.
+
 ## Drawing cursors
 
 Draw each cursor at its real size: one unit of the source canvas becomes one pixel at 100% scale (one point on macOS). SVGs are re-rendered for each size, so they stay sharp on high-DPI displays; PNGs are upscaled.

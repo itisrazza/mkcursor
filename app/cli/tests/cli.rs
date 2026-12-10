@@ -219,6 +219,60 @@ fn build_defaults_to_every_target_in_the_project() {
 }
 
 #[test]
+fn import_turns_a_built_theme_back_into_a_project() {
+    let project = small_project("import-source");
+    let built = scratch("import-built");
+    let output = mkcursor(&[
+        "--project",
+        path(&project),
+        "build",
+        "--target",
+        "xcursor",
+        "--output",
+        path(&built),
+    ]);
+    assert!(output.status.success(), "{}", stderr(&output));
+
+    let theme = built.join("xcursor/Small");
+    let into = scratch("import-into");
+    let output = mkcursor(&["import", path(&theme), "--into", path(&into)]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert!(
+        stdout(&output).starts_with("Imported the Xcursor pack \"Small\" into "),
+        "{}",
+        stdout(&output)
+    );
+    assert_eq!(stderr(&output), "");
+
+    let manifest = fs::read_to_string(into.join("mkcursor.toml")).unwrap();
+    assert!(manifest.contains("[cursors.default]"), "{manifest}");
+    assert!(into.join("default.png").is_file());
+
+    // A second import into the same folder is refused.
+    let output = mkcursor(&["import", path(&theme), "--into", path(&into)]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(
+        stderr(&output).contains("already holds a project"),
+        "{}",
+        stderr(&output)
+    );
+
+    // Something that isn't a pack.
+    let output = mkcursor(&[
+        "import",
+        path(&project),
+        "--into",
+        path(&scratch("import-none")),
+    ]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(
+        stderr(&output).contains("found no pack to import"),
+        "{}",
+        stderr(&output)
+    );
+}
+
+#[test]
 fn reports_bad_input() {
     let missing_version = scratch("missing-version");
     fs::write(

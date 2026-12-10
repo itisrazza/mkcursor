@@ -6,7 +6,7 @@ A target is a format mkcursor writes, named after the format rather than the ope
 | --- | --- | --- | --- | --- |
 | `windows` | `.cur` / `.ani` files and an `install.inf` scheme | `windows::Role` | `cur`, `ani`, `install_inf` | `cur`, `ani` |
 | `macursor` | A MaCursor `.cursor` theme (XML property list) | `macursor::Role` | `theme` | — |
-| `xcursor` | An Xcursor theme folder | `xcursor::Role` | `cursor`, `index_theme` | `cursor` |
+| `xcursor` | An Xcursor theme folder | `xcursor::Role` | `cursor`, `index_theme` | `cursor`, `index_theme` |
 | `web` | PNGs and a stylesheet | `Assignment` directly | in `lib/mkcursor` | — |
 
 ## Layout
@@ -27,8 +27,9 @@ The exporter that renders artwork and calls the encoders is in `lib/mkcursor/src
 2. Add `<target>/encode.rs`, tested at the byte level against the format's documentation. Add `<target>/decode.rs` with round-trip tests through the encoder, plus tests for malformed input.
 3. Add a `Target` variant in `lib/mkcursor/src/target.rs` with its key, name, description and aliases. The compiler then points at every `match` to extend: `Build::export`, `roles::plan` and `Target::role_names`.
 4. Add the exporter in `lib/mkcursor/src/export/<target>.rs`, consuming only `roles::fill`.
-5. Cover the target in `lib/mkcursor/tests/example.rs`, and document its output and install steps in the main README.
-6. Record your sources below. These formats are thinly documented, so cite where each detail came from.
+5. Add `lib/mkcursor/src/import/<target>.rs`, reading a pack into an `import::Pack` with the decoders, and recognise it in `import::import`.
+6. Cover the target in `lib/mkcursor/tests/example.rs`, and document its output and install steps in the main README.
+7. Record your sources below. These formats are thinly documented, so cite where each detail came from.
 
 ## Format references
 

@@ -29,6 +29,36 @@ pub fn cursor(data: &[u8]) -> Result<Vec<Vec<Frame>>, Error> {
     steps(images)
 }
 
+/// Reads the `Name` and `Comment` of an `index.theme` file's
+/// `[Icon Theme]` group, as [`encode::index_theme`](super::encode::index_theme)
+/// takes them. Missing keys are empty; localised ones (`Name[de]`) and other
+/// groups are ignored.
+pub fn index_theme(text: &str) -> (String, String) {
+    let mut group = "";
+    let (mut name, mut comment) = (String::new(), String::new());
+    for line in text.lines().map(str::trim) {
+        if let Some(header) = line
+            .strip_prefix('[')
+            .and_then(|line| line.strip_suffix(']'))
+        {
+            group = header;
+            continue;
+        }
+        if group != "Icon Theme" || line.starts_with('#') {
+            continue;
+        }
+        match line
+            .split_once('=')
+            .map(|(key, value)| (key.trim(), value.trim()))
+        {
+            Some(("Name", value)) => name = value.to_string(),
+            Some(("Comment", value)) => comment = value.to_string(),
+            _ => {}
+        }
+    }
+    (name, comment)
+}
+
 /// A table of contents entry: chunk type, subtype (an image's nominal size)
 /// and position.
 fn toc_entry(data: &[u8], offset: usize) -> Result<(u32, u32, usize), Error> {
@@ -206,6 +236,28 @@ mod tests {
         for (description, data) in cases {
             assert!(cursor(&data).is_err(), "{description}");
         }
+    }
+
+    #[test]
+    fn index_theme_round_trips_through_the_encoder() {
+        let cases = [
+            ("Razza Cursors", "Razza Cursors by Me"),
+            ("A", ""),
+            ("", ""),
+        ];
+        for (name, comment) in cases {
+            assert_eq!(
+                index_theme(&encode::index_theme(name, comment)),
+                (name.to_string(), comment.to_string()),
+                "{name:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn index_theme_reads_only_its_own_group() {
+        let text = "# A theme\n[Other]\nName=Wrong\n\n[Icon Theme]\n Name = Spaced \nName[de]=Deutsch\n#Comment=Hidden\nInherits=Adwaita\n";
+        assert_eq!(index_theme(text), ("Spaced".to_string(), String::new()));
     }
 
     #[test]

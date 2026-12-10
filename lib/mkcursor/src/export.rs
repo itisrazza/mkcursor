@@ -13,8 +13,8 @@ use crate::{
 
 mod macursor;
 mod web;
-mod windows;
-mod xcursor;
+pub(crate) mod windows;
+pub(crate) mod xcursor;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
