@@ -1,0 +1,30 @@
+# cargo-deny checks for `just deny`: https://embarkstudios.github.io/cargo-deny/
+
+[graph]
+all-features = true
+
+[advisories]
+# Fail on vulnerabilities, and on crates that are unmaintained or yanked.
+unmaintained = "all"
+yanked = "deny"
+
+[licenses]
+# Permissive licences only, so the crates stay usable under MIT OR Apache-2.0.
+allow = [
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "MIT",
+    "NCSA",
+    "Unicode-3.0",
+    "Zlib",
+]
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
