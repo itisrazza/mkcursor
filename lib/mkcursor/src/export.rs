@@ -1,0 +1,254 @@
+use std::{fmt, path::PathBuf};
+
+use indexmap::IndexMap;
+use mkcursor_core::Slot;
+
+use crate::{
+    io::ProjectStore,
+    project::Project,
+    render::Artwork,
+    roles::{self, Fill},
+};
+
+mod freedesktop;
+mod macos;
+mod web;
+mod windows;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Target {
+    Windows,
+    MacOS,
+    FreeDesktop,
+    Web,
+}
+
+impl Target {
+    pub const ALL: &[Target] = &[Self::Windows, Self::MacOS, Self::FreeDesktop, Self::Web];
+}
+
+impl fmt::Display for Target {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Target::Windows => "Windows",
+            Target::MacOS => "macOS",
+            Target::FreeDesktop => "FreeDesktop",
+            Target::Web => "Web",
+        })
+    }
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error("cursor `{cursor}`: {source}")]
+    Render {
+        cursor: String,
+        source: crate::render::Error,
+    },
+
+    #[error("writing {path}: {source}")]
+    Write {
+        path: PathBuf,
+        source: std::io::Error,
+    },
+
+    #[error(transparent)]
+    Roles(#[from] roles::Error),
+}
+
+/// Something a target could not represent faithfully; the build still
+/// succeeds.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Warning {
+    /// The cursor has no assignment, so the target has nowhere to put it.
+    Unassigned { cursor: String },
+    /// The target has no slot for the cursor's assignment.
+    Unsupported { cursor: String, reason: String },
+    /// Cursors claiming this cursor's roles explicitly take precedence.
+    Shadowed { cursor: String, by: Vec<String> },
+    /// The target only shows the first frame of animated cursors.
+    StaticOnly { cursor: String },
+    /// The target needs one frame duration; the first frame's is used.
+    UniformDuration { cursor: String, duration_ms: u32 },
+}
+
+impl fmt::Display for Warning {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Warning::Unassigned { cursor } => {
+                write!(
+                    f,
+                    "`{cursor}` is skipped: it has no assignment (set `assign`)"
+                )
+            }
+            Warning::Unsupported { cursor, reason } => write!(f, "`{cursor}` is skipped: {reason}"),
+            Warning::Shadowed { cursor, by } => write!(
+                f,
+                "`{cursor}` is skipped: {} claim its roles with `platform` (see `mkcursor map`)",
+                by.iter()
+                    .map(|name| format!("`{name}`"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+            Warning::StaticOnly { cursor } => {
+                write!(
+                    f,
+                    "`{cursor}` is animated, but only its first frame is used"
+                )
+            }
+            Warning::UniformDuration {
+                cursor,
+                duration_ms,
+            } => write!(
+                f,
+                "`{cursor}` has uneven frame durations; every frame lasts {duration_ms} ms"
+            ),
+        }
+    }
+}
+
+/// A project with its artwork decoded, ready to export to any target.
+pub struct Build<'a> {
+    pub project: &'a Project,
+    pub artwork: IndexMap<String, Artwork>,
+}
+
+impl<'a> Build<'a> {
+    pub fn new(project: &'a Project) -> Result<Self, Error> {
+        roles::validate(project)?;
+
+        let artwork: IndexMap<String, Artwork> = project
+            .cursors
+            .iter()
+            .map(|(name, cursor)| {
+                Artwork::load(project.store.as_ref(), cursor)
+                    .map(|artwork| (name.clone(), artwork))
+                    .map_err(|source| Error::Render {
+                        cursor: name.clone(),
+                        source,
+                    })
+            })
+            .collect::<Result<_, _>>()?;
+
+        // The largest cursor fills the output; the rest keep their size
+        // relative to it.
+        let extent = artwork.values().map(Artwork::extent).fold(0.0, f64::max);
+        let artwork = artwork
+            .into_iter()
+            .map(|(name, artwork)| (name, artwork.with_extent(extent)))
+            .collect();
+
+        Ok(Self { project, artwork })
+    }
+
+    /// Writes the target's files into `output` and returns any warnings.
+    pub fn export(
+        &self,
+        target: Target,
+        output: &mut dyn ProjectStore,
+    ) -> Result<Vec<Warning>, Error> {
+        match target {
+            Target::Windows => windows::export(self, output),
+            Target::MacOS => macos::export(self, output),
+            Target::FreeDesktop => freedesktop::export(self, output),
+            Target::Web => web::export(self, output),
+        }
+    }
+
+    /// Warnings for cursors that fill none of a target's roles. Cursors
+    /// meant only for other platforms are skipped silently.
+    fn unused<S: Slot>(&self, fills: &[Fill<S>]) -> Vec<Warning> {
+        self.project
+            .cursors
+            .iter()
+            .filter(|(name, _)| !fills.iter().any(|fill| &fill.cursor == *name))
+            .filter(|(name, _)| !roles::is_platform_only(self.project, name))
+            .map(|(name, definition)| {
+                let cursor = name.clone();
+                let Some(assignment) = definition.assignment else {
+                    return Warning::Unassigned { cursor };
+                };
+
+                match mkcursor_core::resolve::<S>(assignment) {
+                    Err(reason) => Warning::Unsupported {
+                        cursor,
+                        reason: reason.to_string(),
+                    },
+                    Ok(_) => {
+                        let mut by: Vec<String> = fills
+                            .iter()
+                            .filter(|fill| fill.slot.sources().first() == Some(&assignment))
+                            .map(|fill| fill.cursor.clone())
+                            .collect();
+                        by.dedup();
+                        Warning::Shadowed { cursor, by }
+                    }
+                }
+            })
+            .collect()
+    }
+
+    /// Warns when an animation has more than one frame duration.
+    fn uniform_duration(&self, cursor: &str) -> (u32, Option<Warning>) {
+        let durations = &self.artwork[cursor].durations;
+        let duration_ms = durations[0];
+        let warning = durations
+            .iter()
+            .any(|duration| *duration != duration_ms)
+            .then(|| Warning::UniformDuration {
+                cursor: cursor.to_string(),
+                duration_ms,
+            });
+        (duration_ms, warning)
+    }
+}
+
+fn write(
+    output: &mut dyn ProjectStore,
+    path: impl Into<PathBuf>,
+    data: &[u8],
+) -> Result<(), Error> {
+    let path = path.into();
+    output
+        .put(&path, data)
+        .map_err(|source| Error::Write { path, source })
+}
+
+/// Makes a name safe to use as a single path component on every platform.
+fn file_name(name: &str) -> String {
+    name.chars()
+        .map(|character| match character {
+            '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|' => '_',
+            character if character.is_control() => '_',
+            character => character,
+        })
+        .collect::<String>()
+        .trim_matches(['.', ' '])
+        .to_string()
+}
+
+fn render_error(cursor: &str) -> impl FnOnce(crate::render::Error) -> Error + '_ {
+    move |source| Error::Render {
+        cursor: cursor.to_string(),
+        source,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn file_names_are_single_safe_components() {
+        let cases = [
+            ("Razza Cursors", "Razza Cursors"),
+            ("a/b\\c", "a_b_c"),
+            ("../x", "_x"),
+            ("what?", "what_"),
+            (" spaced. ", "spaced"),
+        ];
+        for (input, expected) in cases {
+            assert_eq!(file_name(input), expected, "{input:?}");
+        }
+    }
+}

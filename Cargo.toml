@@ -1,0 +1,12 @@
+[workspace]
+resolver = "3"
+members = ["app/cli", "app/desktop", "lib/mkcursor", "lib/mkcursor-core"]
+
+[workspace.dependencies]
+mkcursor = { path = "lib/mkcursor", version = "0.1.0" }
+mkcursor-core = { path = "lib/mkcursor-core", version = "0.1.0" }
+anyhow = "1.0.105"
+clap = { version = "4.6.10", features = ["derive"] }
+indexmap = { version = "2.14.2", features = ["serde"] }
+serde = { version = "1.0.230", features = ["derive"] }
+thiserror = "2.0.21"

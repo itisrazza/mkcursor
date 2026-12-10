@@ -1,0 +1,18 @@
+[package]
+name = "mkcursor-cli"
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+description = "Command-line cursor pack compiler for Windows, macOS, Linux and the web"
+repository = "https://github.com/itisrazza/mkcursor"
+readme = "../../README.md"
+
+[[bin]]
+name = "mkcursor"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+mkcursor.workspace = true
+indexmap.workspace = true

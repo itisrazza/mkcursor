@@ -1,0 +1,54 @@
+use std::path::PathBuf;
+
+use mkcursor_core::freedesktop::{Cursor, encode_xcursor, index_theme};
+
+use super::{Build, Error, Target, Warning, file_name, write};
+use crate::{io::ProjectStore, roles};
+
+/// Common cursor sizes across GNOME, KDE and XFCE scaling settings.
+const SIZES: &[u32] = &[24, 32, 48, 64, 96];
+/// The default `XCURSOR_SIZE`.
+const NOMINAL: u32 = 24;
+
+pub fn export(build: &Build, output: &mut dyn ProjectStore) -> Result<Vec<Warning>, Error> {
+    let metadata = &build.project.metadata;
+    let theme = PathBuf::from(file_name(&metadata.name));
+
+    let comment = format!("{} by {}", metadata.name, metadata.author);
+    write(
+        output,
+        theme.join("index.theme"),
+        index_theme(&metadata.name, &comment).as_bytes(),
+    )?;
+
+    let fills = roles::fill::<Cursor>(build.project, Target::FreeDesktop);
+
+    let mut used: Vec<&str> = fills.iter().map(|fill| fill.cursor.as_str()).collect();
+    used.sort();
+    used.dedup();
+
+    let encoded = used
+        .iter()
+        .map(|&cursor| {
+            (
+                cursor,
+                encode_xcursor(&build.artwork[cursor].render_steps(SIZES, NOMINAL)),
+            )
+        })
+        .collect::<Vec<_>>();
+
+    // Every name gets its own copy rather than a symlink, so the theme
+    // survives being zipped or copied on systems without symlinks.
+    for fill in &fills {
+        let (_, data) = encoded
+            .iter()
+            .find(|(name, _)| *name == fill.cursor)
+            .expect("every filled role's cursor is encoded");
+
+        for name in fill.slot.file_names() {
+            write(output, theme.join("cursors").join(name), data)?;
+        }
+    }
+
+    Ok(build.unused(&fills))
+}

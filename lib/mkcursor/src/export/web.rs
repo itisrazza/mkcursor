@@ -1,0 +1,84 @@
+use std::fmt::Write;
+
+use super::{Build, Error, Warning, file_name, render_error, write};
+use crate::{io::ProjectStore, render::encode_png, roles};
+
+const SCALES: &[u32] = &[1, 2];
+
+pub fn export(build: &Build, output: &mut dyn ProjectStore) -> Result<Vec<Warning>, Error> {
+    let metadata = &build.project.metadata;
+    let mut css = format!(
+        "/*\n * {} by {}\n{} */\n",
+        metadata.name.replace("*/", "* /"),
+        metadata.author.replace("*/", "* /"),
+        metadata
+            .license
+            .as_ref()
+            .map(|license| format!(" * {}\n", license.replace("*/", "* /")))
+            .unwrap_or_default()
+    );
+
+    let mut warnings = Vec::new();
+
+    // Cursors that only claim other platforms' roles aren't for the web.
+    let cursors = build
+        .artwork
+        .iter()
+        .filter(|(cursor, _)| !roles::is_platform_only(build.project, cursor));
+
+    for (cursor, artwork) in cursors {
+        if artwork.is_animated() {
+            warnings.push(Warning::StaticOnly {
+                cursor: cursor.clone(),
+            });
+        }
+
+        let base = file_name(cursor);
+        let images = SCALES
+            .iter()
+            .map(|&scale| {
+                let file = match scale {
+                    1 => format!("{base}.png"),
+                    scale => format!("{base}@{scale}x.png"),
+                };
+                let frame = artwork
+                    .render(scale as f64, artwork.base_size() * scale)
+                    .swap_remove(0);
+                let png = encode_png(&frame.bitmap).map_err(render_error(cursor))?;
+                write(output, &file, &png)?;
+                Ok((scale, file))
+            })
+            .collect::<Result<Vec<_>, Error>>()?;
+
+        let (x, y) = artwork.render(1.0, artwork.base_size())[0].hotspot;
+        let fallback = build.project.cursors[cursor]
+            .assignment
+            .map_or("auto", |assignment| assignment.name());
+        let image_set = images
+            .iter()
+            .map(|(scale, file)| format!("url(\"{file}\") {scale}x"))
+            .collect::<Vec<_>>()
+            .join(", ");
+
+        // Each declaration overrides the last only where the browser
+        // understands it.
+        writeln!(
+            css,
+            "\n.cursor-{class} {{\n  cursor: url(\"{base}.png\") {x} {y}, {fallback};\n  cursor: -webkit-image-set({image_set}) {x} {y}, {fallback};\n  cursor: image-set({image_set}) {x} {y}, {fallback};\n}}",
+            class = css_identifier(cursor),
+        )
+        .expect("writing to a String never fails");
+    }
+
+    write(output, "cursors.css", css.as_bytes())?;
+    Ok(warnings)
+}
+
+fn css_identifier(name: &str) -> String {
+    name.chars()
+        .map(|character| match character {
+            'a'..='z' | 'A'..='Z' | '0'..='9' | '-' | '_' => character,
+            _ => '_',
+        })
+        .collect()
+}

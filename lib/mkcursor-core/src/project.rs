@@ -1,0 +1,228 @@
+use std::path::PathBuf;
+
+use indexmap::IndexMap;
+use serde::{Deserialize, Serialize};
+
+use crate::Assignment;
+
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error("{0}")]
+    Io(#[from] std::io::Error),
+    #[error("{0}")]
+    TomlSer(#[from] toml::ser::Error),
+    #[error("{0}")]
+    TomlDe(#[from] toml::de::Error),
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProjectFile {
+    pub name: String,
+    pub author: String,
+    pub license: Option<String>,
+    #[serde(default)]
+    pub cursors: IndexMap<String, CursorDef>,
+}
+
+impl TryFrom<&[u8]> for ProjectFile {
+    type Error = Error;
+
+    fn try_from(data: &[u8]) -> Result<Self, Self::Error> {
+        toml::from_slice(data).map_err(Into::into)
+    }
+}
+
+impl ProjectFile {
+    pub fn to_toml(&self) -> Result<String, Error> {
+        toml::to_string(self).map_err(Into::into)
+    }
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "kebab-case")]
+pub struct CursorDef {
+    /// Defaults to the assignment matching the cursor's name.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub assign: Option<Assignment>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hotspot: Option<Hotspot>,
+    /// Image for a static cursor. Defaults to `<name>.svg` or `<name>.png`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub file: Option<PathBuf>,
+    /// Images for an animated cursor, in order.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub frames: Option<Vec<PathBuf>>,
+    /// Duration of each animation frame, in milliseconds.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub frame_duration: Option<u32>,
+    /// Platform roles this cursor claims explicitly, by platform; these take
+    /// precedence over roles derived from `assign`.
+    #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
+    pub platform: IndexMap<String, Roles>,
+    /// Images drawn for other scales, keyed by scale factor (`"2"`, `"1.5"`).
+    /// Images named `<file>@<scale>x` are found without being listed.
+    #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
+    pub scales: IndexMap<String, ScaleDef>,
+}
+
+/// One scale's image, overriding what naming convention would find.
+#[derive(Debug, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "kebab-case")]
+pub struct ScaleDef {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub file: Option<PathBuf>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub frames: Option<Vec<PathBuf>>,
+    /// In this image's pixels. Defaults to the cursor's hotspot times the
+    /// scale.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hotspot: Option<Hotspot>,
+}
+
+/// One role name or several.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum Roles {
+    One(String),
+    Many(Vec<String>),
+}
+
+impl Roles {
+    pub fn names(&self) -> &[String] {
+        match self {
+            Roles::One(name) => std::slice::from_ref(name),
+            Roles::Many(names) => names,
+        }
+    }
+}
+
+/// A point in the source image's coordinates, written as `[x, y]`.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(from = "[f64; 2]", into = "[f64; 2]")]
+pub struct Hotspot {
+    pub x: f64,
+    pub y: f64,
+}
+
+impl From<[f64; 2]> for Hotspot {
+    fn from([x, y]: [f64; 2]) -> Self {
+        Self { x, y }
+    }
+}
+
+impl From<Hotspot> for [f64; 2] {
+    fn from(Hotspot { x, y }: Hotspot) -> Self {
+        [x, y]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse(text: &str) -> Result<ProjectFile, Error> {
+        ProjectFile::try_from(text.as_bytes())
+    }
+
+    #[test]
+    fn parses_cursor_definitions() {
+        let project = parse(
+            r#"
+            name = "Test"
+            author = "Me"
+
+            [cursors.default]
+            hotspot = [23, 23.5]
+
+            [cursors.busy]
+            assign = "progress"
+            frames = ["busy-1.svg", "busy-2.png"]
+            frame-duration = 50
+
+            [cursors.location]
+            platform.windows = "pin"
+            platform.macos = ["arrow", "arrow-s"]
+
+            [cursors.text]
+            scales.2 = { file = "text-big.png" }
+            scales."1.5" = { hotspot = [3, 4] }
+            "#,
+        )
+        .expect("project parses");
+
+        let default = &project.cursors["default"];
+        assert_eq!(default.hotspot, Some(Hotspot { x: 23.0, y: 23.5 }));
+        assert_eq!(default.assign, None);
+
+        let busy = &project.cursors["busy"];
+        assert_eq!(busy.assign, Some(Assignment::Progress));
+        assert_eq!(
+            busy.frames,
+            Some(vec![
+                PathBuf::from("busy-1.svg"),
+                PathBuf::from("busy-2.png")
+            ])
+        );
+        assert_eq!(busy.frame_duration, Some(50));
+        assert!(busy.platform.is_empty());
+
+        let location = &project.cursors["location"];
+        let roles = |target: &str| location.platform[target].names().to_vec();
+        assert_eq!(roles("windows"), ["pin"]);
+        assert_eq!(roles("macos"), ["arrow", "arrow-s"]);
+        assert_eq!(location.platform.len(), 2);
+
+        let scales = &project.cursors["text"].scales;
+        assert_eq!(scales.keys().collect::<Vec<_>>(), ["2", "1.5"]);
+        assert_eq!(scales["2"].file, Some(PathBuf::from("text-big.png")));
+        assert_eq!(scales["1.5"].hotspot, Some(Hotspot { x: 3.0, y: 4.0 }));
+    }
+
+    #[test]
+    fn rejects_invalid_projects() {
+        let cases = [
+            (
+                "unknown cursor key",
+                "name = \"a\"\nauthor = \"b\"\n[cursors.x]\nhotpoint = [1, 2]",
+            ),
+            (
+                "unknown top-level key",
+                "name = \"a\"\nauthor = \"b\"\nversion = 1",
+            ),
+            (
+                "unknown assignment",
+                "name = \"a\"\nauthor = \"b\"\n[cursors.x]\nassign = \"arrow\"",
+            ),
+            (
+                "short hotspot",
+                "name = \"a\"\nauthor = \"b\"\n[cursors.x]\nhotspot = [1]",
+            ),
+            ("missing author", "name = \"a\""),
+            (
+                "unknown scale key",
+                "name = \"a\"\nauthor = \"b\"\n[cursors.x]\nscales.2 = { image = \"a.png\" }",
+            ),
+            (
+                "role is not a string",
+                "name = \"a\"\nauthor = \"b\"\n[cursors.x]\nplatform.windows = 1",
+            ),
+        ];
+        for (description, text) in cases {
+            assert!(parse(text).is_err(), "{description}");
+        }
+    }
+
+    #[test]
+    fn round_trips_through_toml() {
+        let text = "name = \"a\"\nauthor = \"b\"\n\n[cursors.x]\nassign = \"wait\"\nhotspot = [1.0, 2.0]\n";
+        let project = parse(text).expect("project parses");
+        let written = project.to_toml().expect("project serialises");
+        let reparsed = parse(&written).expect("written project parses");
+        assert_eq!(
+            reparsed.cursors["x"].hotspot,
+            Some(Hotspot { x: 1.0, y: 2.0 })
+        );
+        assert_eq!(reparsed.cursors["x"].assign, Some(Assignment::Wait));
+    }
+}
