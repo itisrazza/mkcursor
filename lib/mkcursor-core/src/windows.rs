@@ -2,7 +2,7 @@
 
 use std::fmt::Display;
 
-use crate::Frame;
+use crate::{Bitmap, Frame};
 
 pub mod decode;
 pub mod encode;
@@ -15,7 +15,55 @@ pub struct Animation {
     /// The `IART` entry of the `INFO` list.
     pub author: String,
     /// One set of sizes per step, each lasting its first frame's duration.
-    pub steps: Vec<Vec<Frame>>,
+    pub steps: Vec<Vec<CursorFrame>>,
+}
+
+/// One size of a cursor in a `.cur` file.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CursorFrame {
+    pub image: Image,
+    pub hotspot: (u32, u32),
+    pub duration_ms: u32,
+}
+
+/// An image in a `.cur` file. Windows Vista and later also read PNGs, which
+/// are kept encoded so this crate needs no image library.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Image {
+    Bitmap(Bitmap),
+    Png(Vec<u8>),
+}
+
+impl Image {
+    /// The image's width and height; for a PNG, as its header gives them.
+    pub fn size(&self) -> Option<(u32, u32)> {
+        match self {
+            Image::Bitmap(bitmap) => Some((bitmap.width, bitmap.height)),
+            Image::Png(png) => png_size(png),
+        }
+    }
+}
+
+impl From<Frame> for CursorFrame {
+    fn from(frame: Frame) -> Self {
+        Self {
+            image: Image::Bitmap(frame.bitmap),
+            hotspot: frame.hotspot,
+            duration_ms: frame.duration_ms,
+        }
+    }
+}
+
+pub(crate) const PNG_SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
+
+/// The size in a PNG's `IHDR` chunk, which always comes first.
+fn png_size(png: &[u8]) -> Option<(u32, u32)> {
+    let header = png.get(..24)?;
+    let field = |offset: usize| {
+        u32::from_be_bytes(header[offset..offset + 4].try_into().expect("four bytes"))
+    };
+    (header.starts_with(PNG_SIGNATURE) && &header[12..16] == b"IHDR")
+        .then(|| (field(16), field(20)))
 }
 
 /// Standard Windows cursors.
@@ -249,6 +297,39 @@ mod tests {
 
         for (assignment, expected) in cases {
             assert_eq!(Role::try_from(assignment), expected, "{assignment:?}");
+        }
+    }
+
+    #[test]
+    fn reads_sizes_from_png_headers() {
+        let header = |width: u32, height: u32| {
+            [PNG_SIGNATURE, &[0, 0, 0, 13], b"IHDR"]
+                .concat()
+                .into_iter()
+                .chain(width.to_be_bytes())
+                .chain(height.to_be_bytes())
+                .collect::<Vec<u8>>()
+        };
+        let mut not_ihdr = header(1, 1);
+        not_ihdr[12] = b'X';
+
+        let cases = [
+            ("PNG", Image::Png(header(256, 128)), Some((256, 128))),
+            (
+                "bitmap",
+                Image::Bitmap(Bitmap {
+                    width: 3,
+                    height: 2,
+                    rgba: vec![0; 24],
+                }),
+                Some((3, 2)),
+            ),
+            ("truncated", Image::Png(header(1, 1)[..20].to_vec()), None),
+            ("not a PNG", Image::Png(vec![0; 24]), None),
+            ("first chunk isn't IHDR", Image::Png(not_ihdr), None),
+        ];
+        for (description, image, expected) in cases {
+            assert_eq!(image.size(), expected, "{description}");
         }
     }
 

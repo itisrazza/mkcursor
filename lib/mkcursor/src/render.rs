@@ -436,6 +436,16 @@ impl Artwork {
     }
 }
 
+/// Decodes a PNG, or any image format mkcursor reads, into a bitmap.
+pub fn decode_png(png: &[u8]) -> Result<Bitmap, image::ImageError> {
+    let image = image::load_from_memory(png)?.into_rgba8();
+    Ok(Bitmap {
+        width: image.width(),
+        height: image.height(),
+        rgba: image.into_raw(),
+    })
+}
+
 pub fn encode_png(bitmap: &Bitmap) -> Result<Vec<u8>, Error> {
     let mut png = Vec::new();
     PngEncoder::new(&mut png)
@@ -689,6 +699,17 @@ mod tests {
             [0, 0, 0, 0],
             "padding below a wide image"
         );
+    }
+
+    #[test]
+    fn decodes_pngs_it_encoded() {
+        let bitmap = Bitmap {
+            width: 2,
+            height: 1,
+            rgba: vec![255, 0, 0, 255, 0, 0, 255, 128],
+        };
+        assert_eq!(decode_png(&encode_png(&bitmap).unwrap()).unwrap(), bitmap);
+        assert!(decode_png(b"\x89PNG\r\n\x1a\nnot really").is_err());
     }
 
     #[test]

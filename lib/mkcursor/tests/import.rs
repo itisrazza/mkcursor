@@ -190,3 +190,62 @@ mod symlinks {
         assert_eq!(project.cursors.keys().collect::<Vec<_>>(), ["default"]);
     }
 }
+
+#[test]
+fn decodes_png_images_in_cur_files() {
+    use mkcursor::core::{Bitmap, windows::decode};
+
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/png-and-bitmap.cur");
+    let sizes = decode::cur(&std::fs::read(path).unwrap()).expect("cursor decodes");
+    let frames: Vec<_> = sizes
+        .into_iter()
+        .map(|size| import::windows::frame("png-and-bitmap.cur", size).expect("image decodes"))
+        .collect();
+
+    const RED: [u8; 4] = [255, 0, 0, 255];
+    const BLUE: [u8; 4] = [0, 0, 255, 255];
+    let png = Bitmap {
+        width: 4,
+        height: 4,
+        rgba: [
+            [RED, RED, BLUE, BLUE],
+            [RED, RED, BLUE, BLUE],
+            [RED, RED, BLUE, BLUE],
+            [[0, 255, 0, 128], RED, BLUE, [0; 4]],
+        ]
+        .concat()
+        .concat(),
+    };
+    let bitmap = Bitmap {
+        width: 2,
+        height: 2,
+        rgba: [
+            [255, 255, 255, 255],
+            [0, 0, 0, 255],
+            [128, 128, 128, 64],
+            [0; 4],
+        ]
+        .concat(),
+    };
+
+    let decoded: Vec<_> = frames
+        .iter()
+        .map(|frame| (&frame.bitmap, frame.hotspot))
+        .collect();
+    assert_eq!(decoded, [(&png, (1, 2)), (&bitmap, (0, 1))]);
+}
+
+#[test]
+fn reports_pngs_that_dont_decode() {
+    use mkcursor::core::windows::{CursorFrame, Image};
+
+    let mut png = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR".to_vec();
+    png.extend([0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0]);
+    let broken = CursorFrame {
+        image: Image::Png(png),
+        hotspot: (0, 0),
+        duration_ms: 0,
+    };
+    let error = import::windows::frame("broken.cur", broken).unwrap_err();
+    assert_eq!(error.to_string(), "decoding an image in `broken.cur`");
+}

@@ -1,8 +1,8 @@
 // https://gist.github.com/david-ly/687922256a5c6a7b7b98a52980a984a1
 
-use crate::{Bitmap, Frame};
+use crate::Bitmap;
 
-use super::{Animation, Role};
+use super::{Animation, CursorFrame, Image, Role};
 
 const BITMAPINFOHEADER_SIZE: u32 = 40;
 const ICONDIR_SIZE: usize = 6;
@@ -10,10 +10,17 @@ const ICONDIRENTRY_SIZE: usize = 16;
 
 /// Encodes one cursor image at several sizes as a `.cur` file.
 ///
-/// Images are stored as 32-bit BGRA bitmaps with an AND mask derived from
-/// alpha, which every Windows version since XP reads.
-pub fn cur(sizes: &[Frame]) -> Vec<u8> {
-    let images: Vec<Vec<u8>> = sizes.iter().map(|frame| dib(&frame.bitmap)).collect();
+/// Bitmaps are stored as 32-bit BGRA with an AND mask derived from alpha,
+/// which every Windows version since XP reads. PNGs are stored as they are,
+/// which needs Windows Vista or later.
+pub fn cur(sizes: &[CursorFrame]) -> Vec<u8> {
+    let images: Vec<Vec<u8>> = sizes
+        .iter()
+        .map(|frame| match &frame.image {
+            Image::Bitmap(bitmap) => dib(bitmap),
+            Image::Png(png) => png.clone(),
+        })
+        .collect();
 
     let header = [0u16, 2, sizes.len() as u16]
         .into_iter()
@@ -38,22 +45,18 @@ pub fn cur(sizes: &[Frame]) -> Vec<u8> {
         .collect()
 }
 
-fn directory_entry(frame: &Frame, length: usize, offset: usize) -> Vec<u8> {
-    // A dimension of 256 is stored as 0.
+fn directory_entry(frame: &CursorFrame, length: usize, offset: usize) -> Vec<u8> {
+    // A dimension of 256 is stored as 0, as is one a PNG doesn't give.
     let dimension = |value: u32| (value % 256) as u8;
+    let (width, height) = frame.image.size().unwrap_or_default();
 
-    [
-        dimension(frame.bitmap.width),
-        dimension(frame.bitmap.height),
-        0,
-        0,
-    ]
-    .into_iter()
-    .chain((frame.hotspot.0 as u16).to_le_bytes())
-    .chain((frame.hotspot.1 as u16).to_le_bytes())
-    .chain((length as u32).to_le_bytes())
-    .chain((offset as u32).to_le_bytes())
-    .collect()
+    [dimension(width), dimension(height), 0, 0]
+        .into_iter()
+        .chain((frame.hotspot.0 as u16).to_le_bytes())
+        .chain((frame.hotspot.1 as u16).to_le_bytes())
+        .chain((length as u32).to_le_bytes())
+        .chain((offset as u32).to_le_bytes())
+        .collect()
 }
 
 fn dib(bitmap: &Bitmap) -> Vec<u8> {
@@ -230,6 +233,7 @@ fn escape_inf(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Frame;
 
     fn frame(size: u32, hotspot: (u32, u32)) -> Frame {
         let rgba = (0..size * size)
@@ -263,7 +267,7 @@ mod tests {
     #[test]
     fn cur_directory_describes_each_size() {
         let sizes = [frame(32, (3, 4)), frame(48, (5, 6)), frame(256, (7, 8))];
-        let data = cur(&sizes);
+        let data = cur(&sizes.clone().map(CursorFrame::from));
 
         assert_eq!(u16_at(&data, 0), 0);
         assert_eq!(u16_at(&data, 2), 2, "type is cursor");
@@ -307,7 +311,10 @@ mod tests {
 
     #[test]
     fn ani_is_a_riff_acon_with_a_frame_per_step() {
-        let steps = vec![vec![frame(32, (0, 0))], vec![frame(32, (0, 0))]];
+        let steps = vec![
+            vec![frame(32, (0, 0)).into()],
+            vec![frame(32, (0, 0)).into()],
+        ];
         let data = ani(&Animation {
             title: "Wait".into(),
             author: "Me".into(),

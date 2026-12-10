@@ -1,6 +1,6 @@
-use super::Animation;
+use super::{Animation, CursorFrame, Image, PNG_SIGNATURE};
 use crate::{
-    Bitmap, Frame,
+    Bitmap,
     decode::{Error, bytes, i32_at, u16_at, u32_at},
 };
 
@@ -8,15 +8,14 @@ const CURSOR_TYPE: u16 = 2;
 const ICONDIR_SIZE: usize = 6;
 const ICONDIRENTRY_SIZE: usize = 16;
 const BI_RGB: u32 = 0;
-const PNG_SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
 const AF_ICON: u32 = 1;
 /// Far beyond Windows' 256 px limit, but small enough that sizes can't
 /// overflow.
 const MAX_DIMENSION: i32 = 0x7fff;
 
 /// Decodes a `.cur` file into one frame per size, in file order. Frames have
-/// no duration.
-pub fn cur(data: &[u8]) -> Result<Vec<Frame>, Error> {
+/// no duration. PNG images are returned still encoded.
+pub fn cur(data: &[u8]) -> Result<Vec<CursorFrame>, Error> {
     if u16_at(data, 0)? != 0 || u16_at(data, 2)? != CURSOR_TYPE {
         return Err(Error::NotFormat { format: ".cur" });
     }
@@ -27,7 +26,7 @@ pub fn cur(data: &[u8]) -> Result<Vec<Frame>, Error> {
         .collect()
 }
 
-fn entry(data: &[u8], entry: usize) -> Result<Frame, Error> {
+fn entry(data: &[u8], entry: usize) -> Result<CursorFrame, Error> {
     let hotspot = (
         u16_at(data, entry + 4)? as u32,
         u16_at(data, entry + 6)? as u32,
@@ -36,16 +35,18 @@ fn entry(data: &[u8], entry: usize) -> Result<Frame, Error> {
     let offset = u32_at(data, entry + 12)? as usize;
     let image = bytes(data, offset, length)?;
 
-    if image.starts_with(PNG_SIGNATURE) {
-        return Err(Error::Unsupported {
-            what: "PNG-compressed cursor image".to_string(),
+    let image = match image.starts_with(PNG_SIGNATURE) {
+        true => Image::Png(image.to_vec()),
+        false => Image::Bitmap(dib(image).map_err(|error| shift(error, offset))?),
+    };
+    if image.size().is_none() {
+        return Err(Error::Invalid {
+            what: "PNG header",
             offset,
         });
     }
-
-    let bitmap = dib(image).map_err(|error| shift(error, offset))?;
-    Ok(Frame {
-        bitmap,
+    Ok(CursorFrame {
+        image,
         hotspot,
         duration_ms: 0,
     })
@@ -242,7 +243,7 @@ pub fn ani(data: &[u8]) -> Result<Animation, Error> {
             })?;
             Ok(sizes
                 .iter()
-                .map(|frame| Frame {
+                .map(|frame| CursorFrame {
                     duration_ms: milliseconds(rate),
                     ..frame.clone()
                 })
@@ -311,7 +312,7 @@ mod tests {
     use super::*;
     use crate::windows::encode;
 
-    fn frame(size: u32, hotspot: (u32, u32), duration_ms: u32) -> Frame {
+    fn frame(size: u32, hotspot: (u32, u32), duration_ms: u32) -> CursorFrame {
         let rgba = (0..size * size)
             .flat_map(|index| match index % 3 {
                 0 => [0, 0, 0, 0],
@@ -319,15 +320,28 @@ mod tests {
                 _ => [200, 100, 50, 255],
             })
             .collect();
-        Frame {
-            bitmap: Bitmap {
+        CursorFrame {
+            image: Image::Bitmap(Bitmap {
                 width: size,
                 height: size,
                 rgba,
-            },
+            }),
             hotspot,
             duration_ms,
         }
+    }
+
+    /// A PNG's signature and `IHDR` chunk, which is all the decoder reads;
+    /// the rest is left to `mkcursor`.
+    fn png(width: u32, height: u32) -> Vec<u8> {
+        [PNG_SIGNATURE, &[0, 0, 0, 13], b"IHDR"]
+            .concat()
+            .into_iter()
+            .chain(width.to_be_bytes())
+            .chain(height.to_be_bytes())
+            .chain([8, 6, 0, 0, 0])
+            .chain(*b"rest of the PNG")
+            .collect()
     }
 
     #[test]
@@ -340,6 +354,14 @@ mod tests {
                 frame(256, (7, 8), 0),
             ],
             vec![frame(5, (0, 0), 0)],
+            vec![
+                frame(32, (3, 4), 0),
+                CursorFrame {
+                    image: Image::Png(png(256, 256)),
+                    hotspot: (70, 80),
+                    duration_ms: 0,
+                },
+            ],
         ];
         for sizes in cases {
             assert_eq!(cur(&encode::cur(&sizes)), Ok(sizes.clone()));
@@ -394,13 +416,76 @@ mod tests {
         directory.chain(image).collect()
     }
 
+    /// A hand-built `.cur` holding a PNG at 48 px and a 1×1 bitmap, with
+    /// offsets and sizes written out rather than taken from the encoder.
+    fn png_and_bitmap_cur() -> Vec<u8> {
+        let png = png(48, 48);
+        let bitmap: Vec<u8> = [40u32, 1, 2]
+            .into_iter()
+            .flat_map(u32::to_le_bytes)
+            .chain(1u16.to_le_bytes())
+            .chain(32u16.to_le_bytes())
+            .chain([0u32; 6].into_iter().flat_map(u32::to_le_bytes))
+            // One BGRA pixel, then its mask row padded to four bytes.
+            .chain([0x30, 0x20, 0x10, 0xff])
+            .chain([0, 0, 0, 0])
+            .collect();
+
+        let png_offset = 6 + 2 * 16;
+        let bitmap_offset = png_offset + png.len();
+        let entry = |size: u8, hotspot: u16, length: usize, offset: usize| {
+            [size, size, 0, 0]
+                .into_iter()
+                .chain(hotspot.to_le_bytes())
+                .chain(hotspot.to_le_bytes())
+                .chain((length as u32).to_le_bytes())
+                .chain((offset as u32).to_le_bytes())
+                .collect::<Vec<u8>>()
+        };
+        [
+            vec![0, 0, 2, 0, 2, 0],
+            entry(48, 20, png.len(), png_offset),
+            entry(1, 0, bitmap.len(), bitmap_offset),
+            png.clone(),
+            bitmap,
+        ]
+        .concat()
+    }
+
+    #[test]
+    fn keeps_png_images_encoded() {
+        let frames = cur(&png_and_bitmap_cur()).expect("cursor decodes");
+        assert_eq!(
+            frames,
+            [
+                CursorFrame {
+                    image: Image::Png(png(48, 48)),
+                    hotspot: (20, 20),
+                    duration_ms: 0,
+                },
+                CursorFrame {
+                    image: Image::Bitmap(Bitmap {
+                        width: 1,
+                        height: 1,
+                        rgba: vec![0x10, 0x20, 0x30, 0xff],
+                    }),
+                    hotspot: (0, 0),
+                    duration_ms: 0,
+                },
+            ]
+        );
+    }
+
     #[test]
     fn paletted_cursors_take_transparency_from_the_mask() {
         let frames = cur(&paletted_cur()).expect("cursor decodes");
         assert_eq!(frames.len(), 1);
         assert_eq!(frames[0].hotspot, (1, 0));
+        let Image::Bitmap(bitmap) = &frames[0].image else {
+            panic!("a bitmap");
+        };
         assert_eq!(
-            frames[0].bitmap.rgba,
+            bitmap.rgba,
             [
                 [0, 0, 0, 255],
                 [0, 0, 0, 255],
@@ -416,14 +501,17 @@ mod tests {
         let valid = encode::cur(&[frame(4, (0, 0), 0)]);
         let mut png = valid.clone();
         png[22..30].copy_from_slice(PNG_SIGNATURE);
+        let mut truncated_png = png_and_bitmap_cur();
+        truncated_png[6 + 8..6 + 12].copy_from_slice(&16u32.to_le_bytes());
         let mut compressed = valid.clone();
         compressed[22 + 16] = 1;
 
-        let cases: [(&str, Vec<u8>); 5] = [
+        let cases: [(&str, Vec<u8>); 6] = [
             ("empty", vec![]),
             ("icon, not cursor", [0, 0, 1, 0, 0, 0].to_vec()),
             ("truncated", valid[..valid.len() - 1].to_vec()),
-            ("PNG image", png),
+            ("PNG without a header", png),
+            ("PNG cut short", truncated_png),
             ("compressed bitmap", compressed),
         ];
         for (description, data) in cases {

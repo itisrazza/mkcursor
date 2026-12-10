@@ -43,6 +43,7 @@ pub struct Pack<S> {
     pub cursors: Vec<(S, Vec<Vec<Frame>>)>,
 }
 
+pub mod windows;
 pub mod xcursor;
 
 /// What [`import()`] found.
@@ -94,6 +95,12 @@ pub enum Error {
 
     #[error("the folder already holds a project ({PROJECT_FILE}); import into a new folder")]
     ProjectExists,
+
+    #[error("decoding an image in `{file}`")]
+    Image {
+        file: String,
+        source: image::ImageError,
+    },
 
     #[error("reading {path}")]
     Read {

@@ -1,4 +1,4 @@
-use mkcursor_core::windows::{Animation, Role, encode};
+use mkcursor_core::windows::{Animation, CursorFrame, Role, encode};
 
 use super::{Build, Error, Warning, file_name, write};
 use crate::{io::ProjectStore, roles, target::Target};
@@ -59,7 +59,11 @@ fn write_cursor(
     output: &mut dyn ProjectStore,
 ) -> Result<String, Error> {
     let artwork = &build.artwork[cursor];
-    let steps = artwork.render_steps(SIZES, NOMINAL);
+    let steps: Vec<Vec<CursorFrame>> = artwork
+        .render_steps(SIZES, NOMINAL)
+        .into_iter()
+        .map(|sizes| sizes.into_iter().map(CursorFrame::from).collect())
+        .collect();
 
     let (file, data) = if artwork.is_animated() {
         let animation = Animation {
