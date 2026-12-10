@@ -20,7 +20,7 @@ pub struct Animation {
 
 /// Standard Windows cursors.
 ///
-/// See also: https://learn.microsoft.com/en-us/windows/win32/menurc/about-cursors
+/// See also: <https://learn.microsoft.com/en-us/windows/win32/menurc/about-cursors>
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Role {
     Arrow,
