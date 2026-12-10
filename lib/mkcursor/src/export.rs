@@ -217,6 +217,48 @@ mod tests {
     use super::*;
 
     #[test]
+    fn warnings_read_as_sentences() {
+        let cursor = || "cell".to_string();
+        let cases = [
+            (
+                Warning::Unassigned { cursor: cursor() },
+                "`cell` is skipped: it has no assignment (set `assign`)",
+            ),
+            (
+                Warning::Unsupported {
+                    cursor: cursor(),
+                    reason: mkcursor_core::Error::UnknownTry {
+                        alternative: mkcursor_core::Assignment::Crosshair,
+                    }
+                    .to_string(),
+                },
+                "`cell` is skipped: doesn't have a matching role; try `crosshair`",
+            ),
+            (
+                Warning::Shadowed {
+                    cursor: cursor(),
+                    by: vec!["a".into(), "b".into()],
+                },
+                "`cell` is skipped: `a`, `b` claim its roles with `target` (see `mkcursor map`)",
+            ),
+            (
+                Warning::StaticOnly { cursor: cursor() },
+                "`cell` is animated, but only its first frame is used",
+            ),
+            (
+                Warning::UniformDuration {
+                    cursor: cursor(),
+                    duration_ms: 40,
+                },
+                "`cell` has uneven frame durations; every frame lasts 40 ms",
+            ),
+        ];
+        for (warning, expected) in cases {
+            assert_eq!(warning.to_string(), expected, "{warning:?}");
+        }
+    }
+
+    #[test]
     fn file_names_are_single_safe_components() {
         let cases = [
             ("Razza Cursors", "Razza Cursors"),

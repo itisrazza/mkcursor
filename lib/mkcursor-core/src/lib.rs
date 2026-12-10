@@ -109,9 +109,10 @@ pub enum Assignment {
     ZoomOut,
 }
 
+/// Writes the CSS name users put in project files, such as `ns-resize`.
 impl Display for Assignment {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{self:?}")
+        f.write_str(self.name())
     }
 }
 
@@ -208,10 +209,10 @@ impl FromStr for Assignment {
 
 #[derive(Debug, PartialEq, thiserror::Error)]
 pub enum Error {
-    #[error("doesn't have a matching assignment")]
+    #[error("doesn't have a matching role")]
     Unknown,
 
-    #[error("doesn't have matching assignment: try {alternative}")]
+    #[error("doesn't have a matching role; try `{alternative}`")]
     UnknownTry { alternative: Assignment },
 }
 
@@ -245,6 +246,45 @@ mod tests {
             let parsed: Wrapper = toml::from_str(&format!("assign = \"{}\"", assignment.name()))
                 .expect("assignment name deserialises");
             assert_eq!(parsed.assign, assignment);
+        }
+    }
+
+    #[test]
+    fn displays_css_names() {
+        let cases = [
+            (Assignment::Default, "default"),
+            (Assignment::Crosshair, "crosshair"),
+            (Assignment::NsResize, "ns-resize"),
+            (Assignment::NwseResize, "nwse-resize"),
+            (Assignment::ZoomOut, "zoom-out"),
+        ];
+        for (assignment, expected) in cases {
+            assert_eq!(assignment.to_string(), expected, "{assignment:?}");
+        }
+        for &assignment in Assignment::ALL {
+            assert_eq!(assignment.to_string(), assignment.name(), "{assignment:?}");
+        }
+    }
+
+    #[test]
+    fn errors_name_assignments_as_written() {
+        let cases = [
+            (Error::Unknown, "doesn't have a matching role"),
+            (
+                Error::UnknownTry {
+                    alternative: Assignment::Crosshair,
+                },
+                "doesn't have a matching role; try `crosshair`",
+            ),
+            (
+                Error::UnknownTry {
+                    alternative: Assignment::NotAllowed,
+                },
+                "doesn't have a matching role; try `not-allowed`",
+            ),
+        ];
+        for (error, expected) in cases {
+            assert_eq!(error.to_string(), expected, "{error:?}");
         }
     }
 

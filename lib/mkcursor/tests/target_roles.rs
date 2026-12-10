@@ -81,3 +81,20 @@ fn collisions_stop_the_build() {
         "cursors `a`, `b` all claim the macursor role `poof`; keep it on one of them"
     );
 }
+
+#[test]
+fn skipped_cursors_are_named_as_written() {
+    let project = project(
+        "[cursors.crosshair]\n[cursors.cell]\n[cursors.context-menu]\n[cursors.n-resize]\n",
+        &["crosshair", "cell", "context-menu", "n-resize"],
+    );
+
+    let (_, warnings) = export(&project, Target::Windows);
+    let messages: Vec<String> = warnings.iter().map(ToString::to_string).collect();
+    // (cursor, message) in project order
+    let expected = [
+        "`cell` is skipped: doesn't have a matching role; try `crosshair`",
+        "`context-menu` is skipped: doesn't have a matching role",
+    ];
+    assert_eq!(messages, expected);
+}
