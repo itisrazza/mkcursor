@@ -784,7 +784,7 @@ dependencies = [
 
 [[package]]
 name = "mkcursor"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "image",
  "indexmap",
@@ -795,7 +795,7 @@ dependencies = [
 
 [[package]]
 name = "mkcursor-cli"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -805,7 +805,7 @@ dependencies = [
 
 [[package]]
 name = "mkcursor-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "indexmap",
  "serde",
@@ -815,7 +815,7 @@ dependencies = [
 
 [[package]]
 name = "mkcursor-desktop"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "moxcms"

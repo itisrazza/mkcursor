@@ -1,11 +1,13 @@
 [package]
 name = "mkcursor-core"
-version = "0.1.0"
-edition = "2024"
-license = "MIT OR Apache-2.0"
-description = "Cursor model, project schema and byte-level encoders for mkcursor"
-repository = "https://github.com/itisrazza/mkcursor"
-readme = "../../README.md"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+description = "Cursor model, project schema and byte-level cursor file encoders and decoders for mkcursor"
+categories = ["encoding", "multimedia::images", "parser-implementations"]
 
 [dependencies]
 indexmap.workspace = true

@@ -1,11 +1,13 @@
 [package]
 name = "mkcursor-cli"
-version = "0.1.0"
-edition = "2024"
-license = "MIT OR Apache-2.0"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
 description = "Command-line cursor pack compiler for Windows, macOS, Linux and the web"
-repository = "https://github.com/itisrazza/mkcursor"
-readme = "../../README.md"
+categories = ["command-line-utilities", "graphics"]
 
 [[bin]]
 name = "mkcursor"

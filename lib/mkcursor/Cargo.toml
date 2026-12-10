@@ -1,11 +1,13 @@
 [package]
 name = "mkcursor"
-version = "0.1.0"
-edition = "2024"
-license = "MIT OR Apache-2.0"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
 description = "Compile cursors drawn as SVG or PNG into cursor packs for Windows, macOS, Linux and the web"
-repository = "https://github.com/itisrazza/mkcursor"
-readme = "../../README.md"
+categories = ["graphics", "multimedia::images"]
 
 [dependencies]
 indexmap.workspace = true
