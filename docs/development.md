@@ -44,6 +44,7 @@ A change that alters the project file format also needs mkcursor-contrib's manif
 
 - Table-driven where it fits: a list of cases and one loop, with each case's description in the assertion message.
 - Encoders are tested at the byte level against the format's documentation. Decoders round-trip through their encoder and are tested on malformed input; add hand-built samples for variants mkcursor never writes, like paletted Windows cursors.
+- `app/cli/tests/cli.rs` runs the real `mkcursor` binary in temporary folders under `target/`, checking its output and exit codes. Use it for anything users see on the command line.
 - `lib/mkcursor/tests/example.rs` builds `example/` for every target end to end, and `target_roles.rs` covers role filling across targets.
 - `lib/mkcursor/tests/contrib.rs` builds real-world sets from mkcursor-contrib. It's ignored by default because the sets' licences keep them out of this repository; `just contrib` runs it.
 
