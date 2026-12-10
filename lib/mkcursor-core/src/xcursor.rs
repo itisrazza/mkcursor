@@ -17,6 +17,7 @@
 
 use crate::Assignment;
 
+pub mod decode;
 pub mod encode;
 
 /// A FreeDesktop cursor role: a standard (CSS) name, or an X11 cursor with

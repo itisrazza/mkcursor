@@ -4,6 +4,7 @@ use std::fmt::Display;
 
 use crate::Frame;
 
+pub mod decode;
 pub mod encode;
 
 /// An animated cursor as stored in an `.ani` file.
