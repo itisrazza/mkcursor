@@ -44,7 +44,7 @@ The exporter that renders artwork and calls the encoders is in `lib/mkcursor/src
 - MaCursor's `.cursor` is an XML property list. Its keys were taken from themes MaCursor itself saves (`~/Library/Application Support/MaCursor`), and cursor identifiers from [Mousecape's `MCDefs.m`](https://github.com/alexzielenski/Mousecape/blob/master/Mousecape/mousecloak/MCDefs.m).
 - Each cursor holds PNG representations at increasing scales, with animation frames stacked vertically.
 - `ArrowS` and `IBeamS` are among the "S-variant" identifiers macOS 26 Tahoe added (per MaCursor's README). How they differ from `Arrow` and `IBeam` is undocumented, so they get the same cursor.
-- Decoding needs a property list reader; whether to hand-write one or depend on the `plist` crate is still open.
+- Decoding reads the property list with the [`plist`](https://crates.io/crates/plist) crate rather than a hand-written parser: it is pure, so it fits `mkcursor-core`, and the format has more edge cases (binary plists, entities, dates) than are worth owning.
 
 ### Xcursor
 
