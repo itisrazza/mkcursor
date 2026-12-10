@@ -6,6 +6,7 @@
 //!
 //! * [Mousecape cursor identifiers](https://github.com/alexzielenski/Mousecape/blob/master/Mousecape/mousecloak/MCDefs.m)
 
+pub mod decode;
 pub mod encode;
 
 /// Standard macOS cursors (as assigned by MaCursor).
@@ -285,6 +286,7 @@ impl Role {
 }
 
 /// A MaCursor theme, as stored in a `.cursor` property list.
+#[derive(Debug, Clone, PartialEq)]
 pub struct Theme {
     pub name: String,
     pub creator: String,
@@ -293,7 +295,7 @@ pub struct Theme {
 }
 
 /// One cursor of a [`Theme`]. Sizes and hotspots are in points.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Cursor {
     pub points: (f64, f64),
     pub hotspot: (f64, f64),

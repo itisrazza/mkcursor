@@ -3,11 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use mkcursor::{
-    core::{
-        Frame,
-        windows::{Role, decode as windows},
-        xcursor::decode as xcursor,
-    },
+    core::{Frame, windows::decode as windows, xcursor::decode as xcursor},
     export::Build,
     import,
     io::{MemoryStore, ProjectStore},
@@ -97,8 +93,8 @@ fn pack_folder(output: &MemoryStore, target: Target) -> MemoryStore {
     folder
 }
 
-/// Xcursor files by name, or Windows cursor files by the role the scheme
-/// gives them.
+/// Xcursor files by name; Windows cursor files, and MaCursor cursors, by the
+/// role they fill.
 fn decode(output: &MemoryStore, target: Target) -> Decoded {
     let file = |path: &Path| output.get(path).unwrap();
     let mut decoded: Decoded = match target {
@@ -119,14 +115,21 @@ fn decode(output: &MemoryStore, target: Target) -> Decoded {
                 .map(|(role, name)| (role_name(role), windows_steps(&file(Path::new(&name)))))
                 .collect()
         }
+        Target::MaCursor => {
+            let (pack, warnings) = import::macursor::read(output, "x").expect("theme reads");
+            assert_eq!(warnings, []);
+            pack.cursors
+                .into_iter()
+                .map(|(role, steps)| (role_name(role), steps))
+                .collect()
+        }
         other => unimplemented!("{other} isn't imported"),
     };
     decoded.sort_by(|a, b| a.0.cmp(&b.0));
     decoded
 }
 
-fn role_name(role: Role) -> String {
-    use mkcursor::core::Slot;
+fn role_name(role: impl mkcursor::core::Slot) -> String {
     role.name().to_string()
 }
 

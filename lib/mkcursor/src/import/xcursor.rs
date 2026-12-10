@@ -92,7 +92,7 @@ pub fn read(
 
     let pack = Pack {
         target: Target::Xcursor,
-        nominal: NOMINAL,
+        nominal: Some(NOMINAL),
         name,
         author,
         cursors,

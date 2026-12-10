@@ -308,6 +308,34 @@ fn import_reads_a_windows_scheme() {
 }
 
 #[test]
+fn import_reads_a_macursor_theme_file() {
+    let project = small_project("import-macursor-source");
+    let built = scratch("import-macursor-built");
+    let output = mkcursor(&[
+        "--project",
+        path(&project),
+        "build",
+        "--target",
+        "macursor",
+        "--output",
+        path(&built),
+    ]);
+    assert!(output.status.success(), "{}", stderr(&output));
+
+    let into = scratch("import-macursor-into");
+    let theme = built.join("macursor/Small.cursor");
+    let output = mkcursor(&["import", path(&theme), "--into", path(&into)]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert!(
+        stdout(&output).starts_with("Imported the MaCursor pack \"Small\" into "),
+        "{}",
+        stdout(&output)
+    );
+    assert!(into.join("default.png").is_file());
+    assert!(into.join("default@10x.png").is_file());
+}
+
+#[test]
 fn reports_bad_input() {
     let missing_version = scratch("missing-version");
     fs::write(

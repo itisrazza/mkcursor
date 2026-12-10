@@ -33,9 +33,10 @@ use crate::{
 #[derive(Debug, Clone)]
 pub struct Pack<S> {
     pub target: Target,
-    /// The image size, in pixels, the target shows at 100% scale. It becomes
-    /// the project's 1x.
-    pub nominal: u32,
+    /// The image width, in pixels, the target shows at 100% scale. It becomes
+    /// the project's 1x. `None` when cursors have sizes of their own, as on
+    /// MaCursor: each cursor's smallest image is then its 1x.
+    pub nominal: Option<u32>,
     pub name: String,
     pub author: String,
     /// Each role's animation steps, each holding one frame per size. Static
@@ -43,6 +44,7 @@ pub struct Pack<S> {
     pub cursors: Vec<(S, Vec<Vec<Frame>>)>,
 }
 
+pub mod macursor;
 pub mod windows;
 pub mod xcursor;
 
@@ -61,7 +63,7 @@ pub struct Imported {
 ///
 /// Recognises an Xcursor theme folder (`index.theme` or `cursors/`), and a
 /// Windows cursor scheme (an `.inf` file with the `.cur` and `.ani` files it
-/// lists).
+/// lists), and a MaCursor theme (a `.cursor` file).
 pub fn import(
     source: &dyn ProjectStore,
     fallback_name: &str,
@@ -75,10 +77,14 @@ pub fn import(
         || source
             .list(Path::new("cursors"))
             .is_ok_and(|files| !files.is_empty());
-    match (is_xcursor, windows::recognize(source)) {
-        (true, _) => finish(xcursor::read(source, fallback_name)?, into),
-        (false, true) => finish(windows::read(source, fallback_name)?, into),
-        (false, false) => Err(Error::Unrecognized),
+    if is_xcursor {
+        finish(xcursor::read(source, fallback_name)?, into)
+    } else if macursor::find(source)?.is_some() {
+        finish(macursor::read(source, fallback_name)?, into)
+    } else if windows::recognize(source) {
+        finish(windows::read(source, fallback_name)?, into)
+    } else {
+        Err(Error::Unrecognized)
     }
 }
 
@@ -97,7 +103,7 @@ fn finish<S: Slot>(
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error(
-        "found no pack to import: expected an Xcursor theme folder (with `index.theme` or `cursors/`), or a Windows cursor scheme (an `.inf` file and its cursors)"
+        "found no pack to import: expected an Xcursor theme folder (with `index.theme` or `cursors/`), a Windows cursor scheme (an `.inf` file and its cursors), or a MaCursor `.cursor` theme"
     )]
     Unrecognized,
 
@@ -108,6 +114,9 @@ pub enum Error {
 
     #[error("found several `.inf` files ({}); import a folder with only one, or name it `install.inf`", files.join(", "))]
     SeveralSchemes { files: Vec<String> },
+
+    #[error("found several `.cursor` themes ({}); import one at a time", files.join(", "))]
+    SeveralThemes { files: Vec<String> },
 
     #[error("reading `{file}`")]
     Decode {
@@ -156,7 +165,7 @@ pub enum Warning {
     Resampled { cursor: String, from: u32 },
     /// Only some frames had an image at this size, so it was left out.
     MissingSize { cursor: String, size: u32 },
-    /// The cursor had no images at all.
+    /// The cursor had no images, or none at a size every frame has.
     Empty { role: String },
     /// A file in the pack was left out.
     Skipped { file: String, reason: String },
@@ -234,7 +243,15 @@ fn group<'a, S: Slot>(pack: &'a Pack<S>, warnings: &mut Vec<Warning>) -> Vec<Gro
 
     let mut groups: Vec<Group<S>> = Vec::new();
     for (slot, steps) in cursors {
-        if steps.iter().all(Vec::is_empty) {
+        // A size every step has, which the 1x image can come from.
+        let common = steps.first().is_some_and(|first| {
+            first.iter().any(|frame| {
+                steps
+                    .iter()
+                    .all(|step| frame_at(step, frame.bitmap.width).is_some())
+            })
+        });
+        if !common {
             warnings.push(Warning::Empty {
                 role: slot.name().to_string(),
             });
@@ -347,7 +364,7 @@ fn claims<S: Slot>(
 
 /// Writes a cursor's images and returns its definition, less its claims.
 fn images<S: Slot>(
-    nominal: u32,
+    nominal: Option<u32>,
     group: &Group<S>,
     store: &mut dyn ProjectStore,
     warnings: &mut Vec<Warning>,
@@ -378,6 +395,7 @@ fn images<S: Slot>(
 
     // The 1x frames, resampling from the nearest larger size (else the
     // largest) when the pack has none.
+    let nominal = nominal.unwrap_or(sizes[0]);
     let base = sizes
         .iter()
         .copied()
@@ -559,7 +577,7 @@ mod tests {
     fn pack<S>(target: Target, nominal: u32, cursors: Vec<(S, Vec<Vec<Frame>>)>) -> Pack<S> {
         Pack {
             target,
-            nominal,
+            nominal: Some(nominal),
             name: "Imported".into(),
             author: "Someone".into(),
             cursors,
@@ -766,6 +784,16 @@ mod tests {
             (
                 "no images",
                 vec![vec![]],
+                vec![Warning::Empty {
+                    role: "default".into(),
+                }],
+            ),
+            (
+                "no size every frame has",
+                vec![
+                    vec![frame(24, 1, (0, 0), 30)],
+                    vec![frame(32, 2, (0, 0), 30)],
+                ],
                 vec![Warning::Empty {
                     role: "default".into(),
                 }],

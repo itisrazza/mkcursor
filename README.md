@@ -55,6 +55,8 @@ It reads:
 - **An Xcursor theme folder**, one with `index.theme` and `cursors/`. Files in `cursors/` that aren't Xcursor cursors, or whose names mkcursor doesn't know, are skipped with a warning.
 - **A Windows cursor scheme**: a folder with an `.inf` file (such as the `install.inf` mkcursor builds) and the `.cur` and `.ani` files it lists. Each cursor's role comes from the scheme the `.inf` registers, never from file names, so a folder of cursors without one can't be imported. If there are several `.inf` files, the one named `install.inf` is used.
 
+- **A MaCursor theme**: a `.cursor` file, or a folder holding one. One point becomes one pixel at 1x, and each of the cursor's images is kept at its own scale (`default@2x.png`, `default@5x.png`, …), with animation frames split apart.
+
 It writes the images as PNGs, with a `mkcursor.toml` that gives each cursor the same roles. The project is named after the pack. `--into` must not already hold a project.
 
 ## Drawing cursors

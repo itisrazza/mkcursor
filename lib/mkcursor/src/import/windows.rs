@@ -74,7 +74,7 @@ pub fn read(
 
     let pack = Pack {
         target: Target::Windows,
-        nominal: NOMINAL,
+        nominal: Some(NOMINAL),
         name: match scheme.is_empty() {
             true => fallback_name.to_string(),
             false => scheme,
