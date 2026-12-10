@@ -46,7 +46,8 @@ A change that alters the project file format also needs mkcursor-contrib's manif
 - Encoders are tested at the byte level against the format's documentation. Decoders round-trip through their encoder and are tested on malformed input; add hand-built samples for variants mkcursor never writes, like paletted Windows cursors.
 - `app/cli/tests/cli.rs` runs the real `mkcursor` binary in temporary folders under `target/`, checking its output and exit codes. Use it for anything users see on the command line.
 - `lib/mkcursor/tests/example.rs` builds `example/` for every target end to end, and `target_roles.rs` covers role filling across targets.
-- `lib/mkcursor/tests/contrib.rs` builds real-world sets from mkcursor-contrib. It's ignored by default because the sets' licences keep them out of this repository; `just contrib` runs it.
+- `lib/mkcursor/tests/round_trip.rs` builds `example/` for each target mkcursor imports, imports the output, builds that again and checks both builds decode to the same frames and hotspots. A difference means import or rendering loses something: fix the cause rather than loosening the comparison.
+- `lib/mkcursor/tests/contrib.rs` builds real-world sets from mkcursor-contrib, and round-trips them as `round_trip.rs` does `example/`. It's ignored by default because the sets' licences keep them out of this repository; `just contrib` runs it.
 
 ## Releasing
 

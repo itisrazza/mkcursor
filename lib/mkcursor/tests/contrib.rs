@@ -3,6 +3,8 @@
 //! by `MKCURSOR_CONTRIB`. Its sets aren't ours to bundle, so the test is
 //! ignored by default: run it with `just contrib`.
 
+mod common;
+
 use std::path::{Path, PathBuf};
 
 use mkcursor::{
@@ -31,7 +33,7 @@ fn projects(root: &Path) -> Vec<PathBuf> {
 
 #[test]
 #[ignore = "needs a mkcursor-contrib checkout in MKCURSOR_CONTRIB"]
-fn every_contrib_project_builds_for_every_target() {
+fn every_contrib_project_builds_for_every_target_and_round_trips() {
     let root = std::env::var_os("MKCURSOR_CONTRIB")
         .map(PathBuf::from)
         .expect("MKCURSOR_CONTRIB names a mkcursor-contrib checkout");
@@ -55,6 +57,10 @@ fn every_contrib_project_builds_for_every_target() {
                 "{} for {target} wrote files",
                 directory.display()
             );
+        }
+
+        for target in [Target::Windows, Target::Xcursor] {
+            common::assert_round_trips(&project, target, &directory.display().to_string());
         }
     }
 }
