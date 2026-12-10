@@ -2,7 +2,20 @@
 
 use std::fmt::Display;
 
-pub mod export;
+use crate::Frame;
+
+pub mod encode;
+
+/// An animated cursor as stored in an `.ani` file.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Animation {
+    /// The `INAM` entry of the `INFO` list.
+    pub title: String,
+    /// The `IART` entry of the `INFO` list.
+    pub author: String,
+    /// One set of sizes per step, each lasting its first frame's duration.
+    pub steps: Vec<Vec<Frame>>,
+}
 
 /// Standard Windows cursors.
 ///

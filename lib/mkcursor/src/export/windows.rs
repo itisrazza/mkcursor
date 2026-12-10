@@ -1,7 +1,4 @@
-use mkcursor_core::windows::{
-    Role,
-    export::{AniInfo, encode_ani, encode_cur, install_inf},
-};
+use mkcursor_core::windows::{Animation, Role, encode};
 
 use super::{Build, Error, Warning, file_name, write};
 use crate::{io::ProjectStore, roles, target::Target};
@@ -37,7 +34,7 @@ pub fn export(build: &Build, output: &mut dyn ProjectStore) -> Result<Vec<Warnin
         })
         .collect();
 
-    let inf = install_inf(&build.project.metadata.name, &slot_files);
+    let inf = encode::install_inf(&build.project.metadata.name, &slot_files);
     write(output, "install.inf", &inf_bytes(&inf))?;
 
     Ok(build.unused(&fills))
@@ -65,16 +62,17 @@ fn write_cursor(
     let steps = artwork.render_steps(SIZES, NOMINAL);
 
     let (file, data) = if artwork.is_animated() {
-        let info = AniInfo {
-            title: cursor,
-            author: &build.project.metadata.author,
+        let animation = Animation {
+            title: cursor.to_string(),
+            author: build.project.metadata.author.clone(),
+            steps,
         };
         (
             format!("{}.ani", file_name(cursor)),
-            encode_ani(&info, &steps),
+            encode::ani(&animation),
         )
     } else {
-        (format!("{}.cur", file_name(cursor)), encode_cur(&steps[0]))
+        (format!("{}.cur", file_name(cursor)), encode::cur(&steps[0]))
     };
 
     write(output, &file, &data)?;

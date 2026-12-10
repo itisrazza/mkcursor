@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use mkcursor_core::xcursor::{Role, encode_xcursor, index_theme};
+use mkcursor_core::xcursor::{Role, encode};
 
 use super::{Build, Error, Warning, file_name, write};
 use crate::{io::ProjectStore, roles, target::Target};
@@ -18,7 +18,7 @@ pub fn export(build: &Build, output: &mut dyn ProjectStore) -> Result<Vec<Warnin
     write(
         output,
         theme.join("index.theme"),
-        index_theme(&metadata.name, &comment).as_bytes(),
+        encode::index_theme(&metadata.name, &comment).as_bytes(),
     )?;
 
     let fills = roles::fill::<Role>(build.project, Target::Xcursor);
@@ -32,7 +32,7 @@ pub fn export(build: &Build, output: &mut dyn ProjectStore) -> Result<Vec<Warnin
         .map(|&cursor| {
             (
                 cursor,
-                encode_xcursor(&build.artwork[cursor].render_steps(SIZES, NOMINAL)),
+                encode::cursor(&build.artwork[cursor].render_steps(SIZES, NOMINAL)),
             )
         })
         .collect::<Vec<_>>();

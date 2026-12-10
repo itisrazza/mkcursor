@@ -1,6 +1,6 @@
 use mkcursor_core::{
     Bitmap,
-    macursor::{Cursor, Role, Theme},
+    macursor::{Cursor, Role, Theme, encode},
 };
 
 use super::{Build, Error, Warning, file_name, render_error, write};
@@ -54,7 +54,7 @@ pub fn export(build: &Build, output: &mut dyn ProjectStore) -> Result<Vec<Warnin
     write(
         output,
         format!("{}.cursor", file_name(&metadata.name)),
-        theme.to_plist().as_bytes(),
+        encode::theme(&theme).as_bytes(),
     )?;
 
     Ok(warnings)
