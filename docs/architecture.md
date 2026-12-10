@@ -1,0 +1,56 @@
+# Architecture
+
+mkcursor compiles a folder of drawings and a `mkcursor.toml` into cursor packs. It is planned to also read packs back, so one target's pack can be ported to another.
+
+## Crates
+
+| Path | Crate | Role |
+| --- | --- | --- |
+| `lib/mkcursor-core` | `mkcursor-core` | Pure logic with no I/O: the cursor model, project file schema, target roles, and byte-level encoders and decoders. |
+| `lib/mkcursor` | `mkcursor` | The library frontends use: loading projects through a `ProjectStore`, rendering, deciding roles and exporting. |
+| `app/cli` | `mkcursor-cli` | The command-line frontend, installed as `mkcursor`. |
+| `app/desktop` | `mkcursor-desktop` | Desktop frontend (stub, unpublished). |
+| `app/web` | — | Web frontend (planned). |
+| `example` | — | A small project: the end-to-end test fixture, and something to try builds on. |
+
+Dependencies only point down the table: frontends call `mkcursor` (`Project::open`, `Build::new`, `Build::export`, `roles::plan`, `target::Target`) and never reach past it into file formats.
+
+`mkcursor-core` stays free of I/O and heavy dependencies so it can go anywhere. Its encoders take decoded `Bitmap`s or already-encoded PNG bytes and return bytes, and its decoders do the reverse. Anything that touches files, images or SVG belongs in `mkcursor`.
+
+All file access in `mkcursor` goes through `ProjectStore` (`DirectoryStore`, `MemoryStore`), so builds run the same on disk, in memory for tests, and in a browser. CI checks the library still builds for `wasm32-unknown-unknown`.
+
+## From project to pack
+
+1. **Load.** `Project::open` reads `mkcursor.toml` (`core::project::ProjectFile`) and turns each cursor definition into a `cursor::Cursor`, finding default images and `@<scale>x` variants through the store.
+2. **Validate.** `roles::validate` rejects target claims that name unknown targets or roles, and cursors that share an `assign` or a claim. Ambiguity is an error, never settled by file order.
+3. **Render.** `Build::new` decodes every cursor's images into `render::Artwork`. Each is cropped to its visible pixels plus the hotspot, then the whole set is padded to one shared extent so cursors keep their relative sizes.
+4. **Fill roles.** For each target, `roles::fill` picks the cursor for every role: an explicit `target.<key>` claim, then a direct `assign`, then fallbacks in the order the target lists them. `mkcursor map` prints the same decision through `roles::plan`.
+5. **Encode.** `Build::export` hands the fills and artwork to the target's exporter in `lib/mkcursor/src/export/`, which renders the sizes the target needs and calls the target's `encode` module in `mkcursor-core`. Anything a target can't represent comes back as an `export::Warning`, not an error.
+
+Importing will run this backwards: a target's `decode` module reads the files, and the importer writes an ordinary project (images and a `mkcursor.toml`) through a `ProjectStore`. That project then builds for any other target.
+
+## Vocabulary
+
+| Term | Meaning | In code |
+| --- | --- | --- |
+| Target | A format mkcursor writes (and will read), named after the format rather than the operating system: `windows`, `macursor`, `xcursor`, `web`. | `mkcursor::target::Target` |
+| Assignment | A target-neutral cursor purpose, named after CSS `cursor` values (`default`, `pointer`, `ns-resize`, …). FreeDesktop's standard names are the same. | `mkcursor_core::Assignment` |
+| Role | One cursor a target has a place for, such as Windows' `pin` or Xcursor's `pencil`. | Each target's `Role` enum, implementing `Slot` |
+| Claim | A cursor taking a role explicitly with `target.<key>` in the project file. | `cursor::Cursor::claims` |
+| Fill | The cursor chosen for a role, and why. | `roles::Fill`, `roles::Reason` |
+
+`Slot::sources` lists the assignments that can fill a role: the direct match first, then fallbacks. Roles only a target has (Windows' `pin`) have none and can only be claimed. `TryFrom<Assignment>` for each `Role` is derived from that same table through `resolve`, so each mapping lives in one place.
+
+## Rendering
+
+- One source unit is one pixel at 1x, or one point on macOS. Sources are drawn at their real size; an SVG yields every HiDPI size from one file.
+- `Artwork` crops to the visible pixels plus the hotspot, then pads to the smallest of `STANDARD_SIZES` that fits. The set shares one extent, the largest cropped cursor's, so cursors stay in proportion and share a size.
+- Hotspots in the project file are in source canvas coordinates; the crop offset is applied when rendering.
+- Images drawn for other scales (`<file>@<scale>x`, or the `scales` table) are used at their scale. Other scales resample the next larger image, else the largest. The crop covers every scale's art.
+- Targets with fixed image sizes (Windows from 32 px, Xcursor from 24 px) render with `render_nominal`, scaling relative to their 1x size.
+
+## Project files
+
+- `version` is the project file format's version. It stays `0` until mkcursor 1.0, when the format is pinned to `1`. Files with any other version are rejected with the version this build reads.
+- Unknown keys are errors (`deny_unknown_fields`), so typos never pass silently.
+- Key order is kept (`toml`'s `preserve_order`), so output follows the order authors wrote.
