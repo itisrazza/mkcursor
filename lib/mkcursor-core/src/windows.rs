@@ -8,7 +8,7 @@ pub mod export;
 ///
 /// See also: https://learn.microsoft.com/en-us/windows/win32/menurc/about-cursors
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Assignment {
+pub enum Role {
     Arrow,
     IBeam,
     Wait,
@@ -28,7 +28,7 @@ pub enum Assignment {
     Person,
 }
 
-impl TryFrom<crate::Assignment> for Assignment {
+impl TryFrom<crate::Assignment> for Role {
     type Error = crate::Error;
 
     fn try_from(assignment: crate::Assignment) -> Result<Self, Self::Error> {
@@ -36,28 +36,28 @@ impl TryFrom<crate::Assignment> for Assignment {
     }
 }
 
-impl crate::Slot for Assignment {
+impl crate::Slot for Role {
     const ALL: &'static [Self] = Self::SCHEME_ORDER;
 
     fn name(self) -> &'static str {
         match self {
-            Assignment::Arrow => "arrow",
-            Assignment::IBeam => "ibeam",
-            Assignment::Wait => "wait",
-            Assignment::Cross => "cross",
-            Assignment::UpArrow => "up-arrow",
-            Assignment::SizeNwse => "size-nwse",
-            Assignment::SizeNesw => "size-nesw",
-            Assignment::SizeWe => "size-we",
-            Assignment::SizeNs => "size-ns",
-            Assignment::SizeAll => "size-all",
-            Assignment::No => "no",
-            Assignment::Hand => "hand",
-            Assignment::AppStarting => "app-starting",
-            Assignment::Help => "help",
-            Assignment::Pen => "pen",
-            Assignment::Pin => "pin",
-            Assignment::Person => "person",
+            Role::Arrow => "arrow",
+            Role::IBeam => "ibeam",
+            Role::Wait => "wait",
+            Role::Cross => "cross",
+            Role::UpArrow => "up-arrow",
+            Role::SizeNwse => "size-nwse",
+            Role::SizeNesw => "size-nesw",
+            Role::SizeWe => "size-we",
+            Role::SizeNs => "size-ns",
+            Role::SizeAll => "size-all",
+            Role::No => "no",
+            Role::Hand => "hand",
+            Role::AppStarting => "app-starting",
+            Role::Help => "help",
+            Role::Pen => "pen",
+            Role::Pin => "pin",
+            Role::Person => "person",
         }
     }
 
@@ -65,76 +65,76 @@ impl crate::Slot for Assignment {
         use crate::Assignment as A;
 
         match self {
-            Assignment::Arrow => &[A::Default],
-            Assignment::IBeam => &[A::Text, A::VerticalText],
-            Assignment::Wait => &[A::Wait, A::Progress],
-            Assignment::Cross => &[A::Crosshair, A::Cell],
-            Assignment::UpArrow => &[],
-            Assignment::SizeNwse => &[A::NwseResize, A::NwResize, A::SeResize],
-            Assignment::SizeNesw => &[A::NeswResize, A::NeResize, A::SwResize],
-            Assignment::SizeWe => &[A::EwResize, A::ColResize, A::EResize, A::WResize],
-            Assignment::SizeNs => &[A::NsResize, A::RowResize, A::NResize, A::SResize],
-            Assignment::SizeAll => &[A::Move, A::AllScroll, A::Grab, A::Grabbing],
-            Assignment::No => &[A::NotAllowed, A::NoDrop],
-            Assignment::Hand => &[A::Pointer],
-            Assignment::AppStarting => &[A::Progress, A::Wait],
-            Assignment::Help => &[A::Help],
-            Assignment::Pen => &[],
-            Assignment::Pin => &[],
-            Assignment::Person => &[],
+            Role::Arrow => &[A::Default],
+            Role::IBeam => &[A::Text, A::VerticalText],
+            Role::Wait => &[A::Wait, A::Progress],
+            Role::Cross => &[A::Crosshair, A::Cell],
+            Role::UpArrow => &[],
+            Role::SizeNwse => &[A::NwseResize, A::NwResize, A::SeResize],
+            Role::SizeNesw => &[A::NeswResize, A::NeResize, A::SwResize],
+            Role::SizeWe => &[A::EwResize, A::ColResize, A::EResize, A::WResize],
+            Role::SizeNs => &[A::NsResize, A::RowResize, A::NResize, A::SResize],
+            Role::SizeAll => &[A::Move, A::AllScroll, A::Grab, A::Grabbing],
+            Role::No => &[A::NotAllowed, A::NoDrop],
+            Role::Hand => &[A::Pointer],
+            Role::AppStarting => &[A::Progress, A::Wait],
+            Role::Help => &[A::Help],
+            Role::Pen => &[],
+            Role::Pin => &[],
+            Role::Person => &[],
         }
     }
 }
 
-impl Assignment {
+impl Role {
     pub fn meaning(self) -> &'static str {
         match self {
-            Assignment::Arrow => "Normal select",
-            Assignment::IBeam => "Text select",
-            Assignment::Wait => "Busy",
-            Assignment::Cross => "Precision select",
-            Assignment::UpArrow => "Alternate select",
-            Assignment::SizeNwse => "Diagonal resize 1",
-            Assignment::SizeNesw => "Diagonal resize 2",
-            Assignment::SizeWe => "Horizontal resize",
-            Assignment::SizeNs => "Vertical resize",
-            Assignment::SizeAll => "Move",
-            Assignment::No => "Unavailable",
-            Assignment::Hand => "Link select",
-            Assignment::AppStarting => "Working in background",
-            Assignment::Help => "Help select",
-            Assignment::Pen => "Handwriting",
-            Assignment::Pin => "Location select",
-            Assignment::Person => "Person select",
+            Role::Arrow => "Normal select",
+            Role::IBeam => "Text select",
+            Role::Wait => "Busy",
+            Role::Cross => "Precision select",
+            Role::UpArrow => "Alternate select",
+            Role::SizeNwse => "Diagonal resize 1",
+            Role::SizeNesw => "Diagonal resize 2",
+            Role::SizeWe => "Horizontal resize",
+            Role::SizeNs => "Vertical resize",
+            Role::SizeAll => "Move",
+            Role::No => "Unavailable",
+            Role::Hand => "Link select",
+            Role::AppStarting => "Working in background",
+            Role::Help => "Help select",
+            Role::Pen => "Handwriting",
+            Role::Pin => "Location select",
+            Role::Person => "Person select",
         }
     }
 
     pub fn resource(self) -> usize {
         match self {
-            Assignment::Arrow => 32512,
-            Assignment::IBeam => 32513,
-            Assignment::Wait => 32514,
-            Assignment::Cross => 32515,
-            Assignment::UpArrow => 32516,
-            Assignment::SizeNwse => 32642,
-            Assignment::SizeNesw => 32643,
-            Assignment::SizeWe => 32644,
-            Assignment::SizeNs => 32645,
-            Assignment::SizeAll => 32646,
-            Assignment::No => 32648,
-            Assignment::Hand => 32649,
-            Assignment::AppStarting => 32650,
-            Assignment::Help => 32651,
-            Assignment::Pen => 32631,
-            Assignment::Pin => 32671,
-            Assignment::Person => 32672,
+            Role::Arrow => 32512,
+            Role::IBeam => 32513,
+            Role::Wait => 32514,
+            Role::Cross => 32515,
+            Role::UpArrow => 32516,
+            Role::SizeNwse => 32642,
+            Role::SizeNesw => 32643,
+            Role::SizeWe => 32644,
+            Role::SizeNs => 32645,
+            Role::SizeAll => 32646,
+            Role::No => 32648,
+            Role::Hand => 32649,
+            Role::AppStarting => 32650,
+            Role::Help => 32651,
+            Role::Pen => 32631,
+            Role::Pin => 32671,
+            Role::Person => 32672,
         }
     }
 }
 
-impl Assignment {
+impl Role {
     /// The order of cursors in a `Control Panel\Cursors\Schemes` value.
-    pub const SCHEME_ORDER: &[Assignment] = &[
+    pub const SCHEME_ORDER: &[Role] = &[
         Self::Arrow,
         Self::Help,
         Self::AppStarting,
@@ -157,28 +157,28 @@ impl Assignment {
     /// The value name under `HKCU\Control Panel\Cursors`.
     pub fn registry_name(self) -> &'static str {
         match self {
-            Assignment::Arrow => "Arrow",
-            Assignment::IBeam => "IBeam",
-            Assignment::Wait => "Wait",
-            Assignment::Cross => "Crosshair",
-            Assignment::UpArrow => "UpArrow",
-            Assignment::SizeNwse => "SizeNWSE",
-            Assignment::SizeNesw => "SizeNESW",
-            Assignment::SizeWe => "SizeWE",
-            Assignment::SizeNs => "SizeNS",
-            Assignment::SizeAll => "SizeAll",
-            Assignment::No => "No",
-            Assignment::Hand => "Hand",
-            Assignment::AppStarting => "AppStarting",
-            Assignment::Help => "Help",
-            Assignment::Pen => "NWPen",
-            Assignment::Pin => "Pin",
-            Assignment::Person => "Person",
+            Role::Arrow => "Arrow",
+            Role::IBeam => "IBeam",
+            Role::Wait => "Wait",
+            Role::Cross => "Crosshair",
+            Role::UpArrow => "UpArrow",
+            Role::SizeNwse => "SizeNWSE",
+            Role::SizeNesw => "SizeNESW",
+            Role::SizeWe => "SizeWE",
+            Role::SizeNs => "SizeNS",
+            Role::SizeAll => "SizeAll",
+            Role::No => "No",
+            Role::Hand => "Hand",
+            Role::AppStarting => "AppStarting",
+            Role::Help => "Help",
+            Role::Pen => "NWPen",
+            Role::Pin => "Pin",
+            Role::Person => "Person",
         }
     }
 }
 
-impl Display for Assignment {
+impl Display for Role {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "{}", self.meaning())
     }
@@ -192,13 +192,13 @@ mod tests {
     #[test]
     fn maps_web_assignments_to_windows_cursors() {
         let cases = [
-            (A::Default, Ok(Assignment::Arrow)),
-            (A::Pointer, Ok(Assignment::Hand)),
-            (A::Progress, Ok(Assignment::AppStarting)),
-            (A::Wait, Ok(Assignment::Wait)),
-            (A::Text, Ok(Assignment::IBeam)),
-            (A::NotAllowed, Ok(Assignment::No)),
-            (A::NwseResize, Ok(Assignment::SizeNwse)),
+            (A::Default, Ok(Role::Arrow)),
+            (A::Pointer, Ok(Role::Hand)),
+            (A::Progress, Ok(Role::AppStarting)),
+            (A::Wait, Ok(Role::Wait)),
+            (A::Text, Ok(Role::IBeam)),
+            (A::NotAllowed, Ok(Role::No)),
+            (A::NwseResize, Ok(Role::SizeNwse)),
             (
                 A::Cell,
                 Err(Error::UnknownTry {
@@ -234,21 +234,21 @@ mod tests {
         ];
 
         for (assignment, expected) in cases {
-            assert_eq!(Assignment::try_from(assignment), expected, "{assignment:?}");
+            assert_eq!(Role::try_from(assignment), expected, "{assignment:?}");
         }
     }
 
     #[test]
     fn role_names_are_unique() {
-        crate::assert_slot_names::<Assignment>();
+        crate::assert_slot_names::<Role>();
     }
 
     #[test]
     fn scheme_order_lists_each_cursor_once() {
-        let mut scheme = Assignment::SCHEME_ORDER.to_vec();
+        let mut scheme = Role::SCHEME_ORDER.to_vec();
         scheme.sort();
         scheme.dedup();
-        assert_eq!(scheme.len(), Assignment::SCHEME_ORDER.len());
+        assert_eq!(scheme.len(), Role::SCHEME_ORDER.len());
         assert_eq!(scheme.len(), 17);
     }
 }

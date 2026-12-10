@@ -1,9 +1,10 @@
 use std::path::{Path, PathBuf};
 
 use mkcursor::{
-    export::{Build, Target, Warning},
+    export::{Build, Warning},
     io::{MemoryStore, ProjectStore},
     project::{PROJECT_FILE, Project},
+    target::Target,
 };
 
 const SQUARE: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="8" height="8" fill="#000"/></svg>"##;
@@ -30,9 +31,9 @@ fn export(project: &Project, target: Target) -> (MemoryStore, Vec<Warning>) {
 }
 
 #[test]
-fn platform_only_cursors_stay_on_their_platform() {
+fn target_only_cursors_stay_on_their_target() {
     let project = project(
-        "[cursors.default]\n[cursors.pin]\nplatform.windows = \"pin\"\n",
+        "[cursors.default]\n[cursors.pin]\ntarget.windows = \"pin\"\n",
         &["default", "pin"],
     );
 
@@ -50,7 +51,7 @@ fn platform_only_cursors_stay_on_their_platform() {
 #[test]
 fn explicit_claims_shadow_assigned_cursors_with_a_warning() {
     let project = project(
-        "[cursors.pointer]\n[cursors.hand]\nplatform.windows = \"hand\"\n",
+        "[cursors.pointer]\n[cursors.hand]\ntarget.windows = \"hand\"\n",
         &["pointer", "hand"],
     );
 
@@ -63,20 +64,20 @@ fn explicit_claims_shadow_assigned_cursors_with_a_warning() {
         }]
     );
 
-    let (_, warnings) = export(&project, Target::MacOS);
-    assert_eq!(warnings, [], "on macOS `pointer` still fills its role");
+    let (_, warnings) = export(&project, Target::MaCursor);
+    assert_eq!(warnings, [], "on MaCursor `pointer` still fills its role");
 }
 
 #[test]
 fn collisions_stop_the_build() {
     let project = project(
-        "[cursors.a]\nplatform.macos = \"poof\"\n[cursors.b]\nplatform.macos = \"poof\"\n",
+        "[cursors.a]\ntarget.macursor = \"poof\"\n[cursors.b]\ntarget.macursor = \"poof\"\n",
         &["a", "b"],
     );
 
     let error = Build::new(&project).err().expect("collision is an error");
     assert_eq!(
         error.to_string(),
-        "cursors `a`, `b` all claim the macos role `poof`; keep it on one of them"
+        "cursors `a`, `b` all claim the macursor role `poof`; keep it on one of them"
     );
 }

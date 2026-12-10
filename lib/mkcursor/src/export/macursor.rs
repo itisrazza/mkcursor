@@ -1,17 +1,17 @@
 use mkcursor_core::{
     Bitmap,
-    macos::{Assignment, Cursor, Theme},
+    macursor::{Cursor, Role, Theme},
 };
 
-use super::{Build, Error, Target, Warning, file_name, render_error, write};
-use crate::{io::ProjectStore, render::encode_png, roles};
+use super::{Build, Error, Warning, file_name, render_error, write};
+use crate::{io::ProjectStore, render::encode_png, roles, target::Target};
 
 const SCALES: &[u32] = &[1, 2, 5, 10];
 
 pub fn export(build: &Build, output: &mut dyn ProjectStore) -> Result<Vec<Warning>, Error> {
     let metadata = &build.project.metadata;
-    let fills = roles::fill::<Assignment>(build.project, Target::MacOS);
-    let slots: Vec<(Assignment, &str)> = fills
+    let fills = roles::fill::<Role>(build.project, Target::MaCursor);
+    let slots: Vec<(Role, &str)> = fills
         .iter()
         .map(|fill| (fill.slot, fill.cursor.as_str()))
         .collect();

@@ -8,7 +8,7 @@
 
 /// Standard macOS cursors (as assigned by MaCursor).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Assignment {
+pub enum Role {
     Arrow,
     ArrowCtx,
     ArrowS,
@@ -60,7 +60,7 @@ pub enum Assignment {
     ResizeSquare,
 }
 
-impl TryFrom<crate::Assignment> for Assignment {
+impl TryFrom<crate::Assignment> for Role {
     type Error = crate::Error;
 
     fn try_from(assignment: crate::Assignment) -> Result<Self, Self::Error> {
@@ -68,7 +68,7 @@ impl TryFrom<crate::Assignment> for Assignment {
     }
 }
 
-impl crate::Slot for Assignment {
+impl crate::Slot for Role {
     const ALL: &'static [Self] = &[
         Self::Arrow,
         Self::ArrowCtx,
@@ -123,55 +123,55 @@ impl crate::Slot for Assignment {
 
     fn name(self) -> &'static str {
         match self {
-            Assignment::Arrow => "arrow",
-            Assignment::ArrowCtx => "arrow-ctx",
-            Assignment::ArrowS => "arrow-s",
-            Assignment::IBeam => "ibeam",
-            Assignment::IBeamS => "ibeam-s",
-            Assignment::Alias => "alias",
-            Assignment::Copy => "copy",
-            Assignment::Move => "move",
-            Assignment::Wait => "wait",
-            Assignment::Link => "link",
-            Assignment::Forbidden => "forbidden",
-            Assignment::Busy => "busy",
-            Assignment::CopyDrag => "copy-drag",
-            Assignment::Crosshair => "crosshair",
-            Assignment::Crosshair2 => "crosshair-2",
-            Assignment::Closed => "closed-hand",
-            Assignment::Open => "open-hand",
-            Assignment::Pointing => "pointing-hand",
-            Assignment::ResizeW => "resize-w",
-            Assignment::ResizeE => "resize-e",
-            Assignment::ResizeWE => "resize-we",
-            Assignment::ResizeN => "resize-n",
-            Assignment::ResizeS => "resize-s",
-            Assignment::ResizeNS => "resize-ns",
-            Assignment::CtxMenu => "context-menu",
-            Assignment::IBeamH => "ibeam-vertical",
-            Assignment::WindowE => "window-e",
-            Assignment::WindowEW => "window-ew",
-            Assignment::WindowNE => "window-ne",
-            Assignment::WindowNESW => "window-nesw",
-            Assignment::WindowN => "window-n",
-            Assignment::WindowNS => "window-ns",
-            Assignment::WindowNW => "window-nw",
-            Assignment::WindowNWSE => "window-nwse",
-            Assignment::WindowSE => "window-se",
-            Assignment::WindowS => "window-s",
-            Assignment::WindowSW => "window-sw",
-            Assignment::WindowW => "window-w",
-            Assignment::Help => "help",
-            Assignment::Cell => "cell",
-            Assignment::ZoomIn => "zoom-in",
-            Assignment::ZoomOut => "zoom-out",
-            Assignment::Camera2 => "camera-2",
-            Assignment::Camera => "camera",
-            Assignment::CountingUp => "counting-up",
-            Assignment::CountingDown => "counting-down",
-            Assignment::CountingUpDown => "counting-up-down",
-            Assignment::Poof => "poof",
-            Assignment::ResizeSquare => "resize-square",
+            Role::Arrow => "arrow",
+            Role::ArrowCtx => "arrow-ctx",
+            Role::ArrowS => "arrow-s",
+            Role::IBeam => "ibeam",
+            Role::IBeamS => "ibeam-s",
+            Role::Alias => "alias",
+            Role::Copy => "copy",
+            Role::Move => "move",
+            Role::Wait => "wait",
+            Role::Link => "link",
+            Role::Forbidden => "forbidden",
+            Role::Busy => "busy",
+            Role::CopyDrag => "copy-drag",
+            Role::Crosshair => "crosshair",
+            Role::Crosshair2 => "crosshair-2",
+            Role::Closed => "closed-hand",
+            Role::Open => "open-hand",
+            Role::Pointing => "pointing-hand",
+            Role::ResizeW => "resize-w",
+            Role::ResizeE => "resize-e",
+            Role::ResizeWE => "resize-we",
+            Role::ResizeN => "resize-n",
+            Role::ResizeS => "resize-s",
+            Role::ResizeNS => "resize-ns",
+            Role::CtxMenu => "context-menu",
+            Role::IBeamH => "ibeam-vertical",
+            Role::WindowE => "window-e",
+            Role::WindowEW => "window-ew",
+            Role::WindowNE => "window-ne",
+            Role::WindowNESW => "window-nesw",
+            Role::WindowN => "window-n",
+            Role::WindowNS => "window-ns",
+            Role::WindowNW => "window-nw",
+            Role::WindowNWSE => "window-nwse",
+            Role::WindowSE => "window-se",
+            Role::WindowS => "window-s",
+            Role::WindowSW => "window-sw",
+            Role::WindowW => "window-w",
+            Role::Help => "help",
+            Role::Cell => "cell",
+            Role::ZoomIn => "zoom-in",
+            Role::ZoomOut => "zoom-out",
+            Role::Camera2 => "camera-2",
+            Role::Camera => "camera",
+            Role::CountingUp => "counting-up",
+            Role::CountingDown => "counting-down",
+            Role::CountingUpDown => "counting-up-down",
+            Role::Poof => "poof",
+            Role::ResizeSquare => "resize-square",
         }
     }
 
@@ -179,105 +179,105 @@ impl crate::Slot for Assignment {
         use crate::Assignment as A;
 
         match self {
-            Assignment::Arrow | Assignment::ArrowS => &[A::Default],
-            Assignment::ArrowCtx | Assignment::CtxMenu => &[A::ContextMenu],
-            Assignment::IBeam | Assignment::IBeamS => &[A::Text],
-            Assignment::IBeamH => &[A::VerticalText],
-            Assignment::Alias | Assignment::Link => &[A::Alias],
-            Assignment::Copy | Assignment::CopyDrag => &[A::Copy],
-            Assignment::Move => &[A::Move, A::AllScroll],
-            Assignment::Wait => &[A::Wait, A::Progress],
-            Assignment::Busy => &[A::Progress, A::Wait],
-            Assignment::Forbidden => &[A::NotAllowed, A::NoDrop],
-            Assignment::Crosshair | Assignment::Crosshair2 => &[A::Crosshair, A::Cell],
-            Assignment::Cell => &[A::Cell, A::Crosshair],
-            Assignment::Closed => &[A::Grabbing],
-            Assignment::Open => &[A::Grab],
-            Assignment::Pointing => &[A::Pointer],
-            Assignment::Help => &[A::Help],
-            Assignment::ZoomIn => &[A::ZoomIn],
-            Assignment::ZoomOut => &[A::ZoomOut],
-            Assignment::ResizeW => &[A::WResize, A::ColResize, A::EwResize],
-            Assignment::ResizeE => &[A::EResize, A::ColResize, A::EwResize],
-            Assignment::ResizeWE => &[A::ColResize, A::EwResize],
-            Assignment::ResizeN => &[A::NResize, A::RowResize, A::NsResize],
-            Assignment::ResizeS => &[A::SResize, A::RowResize, A::NsResize],
-            Assignment::ResizeNS => &[A::RowResize, A::NsResize],
-            Assignment::WindowE => &[A::EResize, A::EwResize],
-            Assignment::WindowEW => &[A::EwResize, A::ColResize],
-            Assignment::WindowNE => &[A::NeResize, A::NeswResize],
-            Assignment::WindowNESW => &[A::NeswResize],
-            Assignment::WindowN => &[A::NResize, A::NsResize],
-            Assignment::WindowNS => &[A::NsResize, A::RowResize],
-            Assignment::WindowNW => &[A::NwResize, A::NwseResize],
-            Assignment::WindowNWSE => &[A::NwseResize],
-            Assignment::WindowSE => &[A::SeResize, A::NwseResize],
-            Assignment::WindowS => &[A::SResize, A::NsResize],
-            Assignment::WindowSW => &[A::SwResize, A::NeswResize],
-            Assignment::WindowW => &[A::WResize, A::EwResize],
-            Assignment::Camera2
-            | Assignment::Camera
-            | Assignment::CountingUp
-            | Assignment::CountingDown
-            | Assignment::CountingUpDown
-            | Assignment::Poof
-            | Assignment::ResizeSquare => &[],
+            Role::Arrow | Role::ArrowS => &[A::Default],
+            Role::ArrowCtx | Role::CtxMenu => &[A::ContextMenu],
+            Role::IBeam | Role::IBeamS => &[A::Text],
+            Role::IBeamH => &[A::VerticalText],
+            Role::Alias | Role::Link => &[A::Alias],
+            Role::Copy | Role::CopyDrag => &[A::Copy],
+            Role::Move => &[A::Move, A::AllScroll],
+            Role::Wait => &[A::Wait, A::Progress],
+            Role::Busy => &[A::Progress, A::Wait],
+            Role::Forbidden => &[A::NotAllowed, A::NoDrop],
+            Role::Crosshair | Role::Crosshair2 => &[A::Crosshair, A::Cell],
+            Role::Cell => &[A::Cell, A::Crosshair],
+            Role::Closed => &[A::Grabbing],
+            Role::Open => &[A::Grab],
+            Role::Pointing => &[A::Pointer],
+            Role::Help => &[A::Help],
+            Role::ZoomIn => &[A::ZoomIn],
+            Role::ZoomOut => &[A::ZoomOut],
+            Role::ResizeW => &[A::WResize, A::ColResize, A::EwResize],
+            Role::ResizeE => &[A::EResize, A::ColResize, A::EwResize],
+            Role::ResizeWE => &[A::ColResize, A::EwResize],
+            Role::ResizeN => &[A::NResize, A::RowResize, A::NsResize],
+            Role::ResizeS => &[A::SResize, A::RowResize, A::NsResize],
+            Role::ResizeNS => &[A::RowResize, A::NsResize],
+            Role::WindowE => &[A::EResize, A::EwResize],
+            Role::WindowEW => &[A::EwResize, A::ColResize],
+            Role::WindowNE => &[A::NeResize, A::NeswResize],
+            Role::WindowNESW => &[A::NeswResize],
+            Role::WindowN => &[A::NResize, A::NsResize],
+            Role::WindowNS => &[A::NsResize, A::RowResize],
+            Role::WindowNW => &[A::NwResize, A::NwseResize],
+            Role::WindowNWSE => &[A::NwseResize],
+            Role::WindowSE => &[A::SeResize, A::NwseResize],
+            Role::WindowS => &[A::SResize, A::NsResize],
+            Role::WindowSW => &[A::SwResize, A::NeswResize],
+            Role::WindowW => &[A::WResize, A::EwResize],
+            Role::Camera2
+            | Role::Camera
+            | Role::CountingUp
+            | Role::CountingDown
+            | Role::CountingUpDown
+            | Role::Poof
+            | Role::ResizeSquare => &[],
         }
     }
 }
 
-impl Assignment {
+impl Role {
     pub fn identifier(self) -> &'static str {
         match self {
-            Assignment::Arrow => "com.apple.coregraphics.Arrow",
-            Assignment::ArrowCtx => "com.apple.coregraphics.ArrowCtx",
-            Assignment::ArrowS => "com.apple.coregraphics.ArrowS",
-            Assignment::IBeam => "com.apple.coregraphics.IBeam",
-            Assignment::IBeamS => "com.apple.coregraphics.IBeamS",
-            Assignment::Alias => "com.apple.coregraphics.Alias",
-            Assignment::Copy => "com.apple.coregraphics.Copy",
-            Assignment::Move => "com.apple.coregraphics.Move",
-            Assignment::Wait => "com.apple.coregraphics.Wait",
-            Assignment::Link => "com.apple.cursor.2",
-            Assignment::Forbidden => "com.apple.cursor.3",
-            Assignment::Busy => "com.apple.cursor.4",
-            Assignment::CopyDrag => "com.apple.cursor.5",
-            Assignment::Crosshair => "com.apple.cursor.7",
-            Assignment::Crosshair2 => "com.apple.cursor.8",
-            Assignment::Closed => "com.apple.cursor.11",
-            Assignment::Open => "com.apple.cursor.12",
-            Assignment::Pointing => "com.apple.cursor.13",
-            Assignment::ResizeW => "com.apple.cursor.17",
-            Assignment::ResizeE => "com.apple.cursor.18",
-            Assignment::ResizeWE => "com.apple.cursor.19",
-            Assignment::ResizeN => "com.apple.cursor.21",
-            Assignment::ResizeS => "com.apple.cursor.22",
-            Assignment::ResizeNS => "com.apple.cursor.23",
-            Assignment::CtxMenu => "com.apple.cursor.24",
-            Assignment::IBeamH => "com.apple.cursor.26",
-            Assignment::WindowE => "com.apple.cursor.27",
-            Assignment::WindowEW => "com.apple.cursor.28",
-            Assignment::WindowNE => "com.apple.cursor.29",
-            Assignment::WindowNESW => "com.apple.cursor.30",
-            Assignment::WindowN => "com.apple.cursor.31",
-            Assignment::WindowNS => "com.apple.cursor.32",
-            Assignment::WindowNW => "com.apple.cursor.33",
-            Assignment::WindowNWSE => "com.apple.cursor.34",
-            Assignment::WindowSE => "com.apple.cursor.35",
-            Assignment::WindowS => "com.apple.cursor.36",
-            Assignment::WindowSW => "com.apple.cursor.37",
-            Assignment::WindowW => "com.apple.cursor.38",
-            Assignment::Help => "com.apple.cursor.40",
-            Assignment::Cell => "com.apple.cursor.41",
-            Assignment::ZoomIn => "com.apple.cursor.42",
-            Assignment::ZoomOut => "com.apple.cursor.43",
-            Assignment::Camera2 => "com.apple.cursor.9",
-            Assignment::Camera => "com.apple.cursor.10",
-            Assignment::CountingUp => "com.apple.cursor.14",
-            Assignment::CountingDown => "com.apple.cursor.15",
-            Assignment::CountingUpDown => "com.apple.cursor.16",
-            Assignment::Poof => "com.apple.cursor.25",
-            Assignment::ResizeSquare => "com.apple.cursor.39",
+            Role::Arrow => "com.apple.coregraphics.Arrow",
+            Role::ArrowCtx => "com.apple.coregraphics.ArrowCtx",
+            Role::ArrowS => "com.apple.coregraphics.ArrowS",
+            Role::IBeam => "com.apple.coregraphics.IBeam",
+            Role::IBeamS => "com.apple.coregraphics.IBeamS",
+            Role::Alias => "com.apple.coregraphics.Alias",
+            Role::Copy => "com.apple.coregraphics.Copy",
+            Role::Move => "com.apple.coregraphics.Move",
+            Role::Wait => "com.apple.coregraphics.Wait",
+            Role::Link => "com.apple.cursor.2",
+            Role::Forbidden => "com.apple.cursor.3",
+            Role::Busy => "com.apple.cursor.4",
+            Role::CopyDrag => "com.apple.cursor.5",
+            Role::Crosshair => "com.apple.cursor.7",
+            Role::Crosshair2 => "com.apple.cursor.8",
+            Role::Closed => "com.apple.cursor.11",
+            Role::Open => "com.apple.cursor.12",
+            Role::Pointing => "com.apple.cursor.13",
+            Role::ResizeW => "com.apple.cursor.17",
+            Role::ResizeE => "com.apple.cursor.18",
+            Role::ResizeWE => "com.apple.cursor.19",
+            Role::ResizeN => "com.apple.cursor.21",
+            Role::ResizeS => "com.apple.cursor.22",
+            Role::ResizeNS => "com.apple.cursor.23",
+            Role::CtxMenu => "com.apple.cursor.24",
+            Role::IBeamH => "com.apple.cursor.26",
+            Role::WindowE => "com.apple.cursor.27",
+            Role::WindowEW => "com.apple.cursor.28",
+            Role::WindowNE => "com.apple.cursor.29",
+            Role::WindowNESW => "com.apple.cursor.30",
+            Role::WindowN => "com.apple.cursor.31",
+            Role::WindowNS => "com.apple.cursor.32",
+            Role::WindowNW => "com.apple.cursor.33",
+            Role::WindowNWSE => "com.apple.cursor.34",
+            Role::WindowSE => "com.apple.cursor.35",
+            Role::WindowS => "com.apple.cursor.36",
+            Role::WindowSW => "com.apple.cursor.37",
+            Role::WindowW => "com.apple.cursor.38",
+            Role::Help => "com.apple.cursor.40",
+            Role::Cell => "com.apple.cursor.41",
+            Role::ZoomIn => "com.apple.cursor.42",
+            Role::ZoomOut => "com.apple.cursor.43",
+            Role::Camera2 => "com.apple.cursor.9",
+            Role::Camera => "com.apple.cursor.10",
+            Role::CountingUp => "com.apple.cursor.14",
+            Role::CountingDown => "com.apple.cursor.15",
+            Role::CountingUpDown => "com.apple.cursor.16",
+            Role::Poof => "com.apple.cursor.25",
+            Role::ResizeSquare => "com.apple.cursor.39",
         }
     }
 }
@@ -287,7 +287,7 @@ pub struct Theme {
     pub name: String,
     pub creator: String,
     pub identifier: String,
-    pub cursors: Vec<(Assignment, Cursor)>,
+    pub cursors: Vec<(Role, Cursor)>,
 }
 
 /// One cursor of a [`Theme`]. Sizes and hotspots are in points.
@@ -425,11 +425,11 @@ mod tests {
     #[test]
     fn maps_web_assignments_to_macos_cursors() {
         let cases = [
-            (A::Default, Ok(Assignment::Arrow)),
-            (A::Pointer, Ok(Assignment::Pointing)),
-            (A::Progress, Ok(Assignment::Busy)),
-            (A::Wait, Ok(Assignment::Wait)),
-            (A::NotAllowed, Ok(Assignment::Forbidden)),
+            (A::Default, Ok(Role::Arrow)),
+            (A::Pointer, Ok(Role::Pointing)),
+            (A::Progress, Ok(Role::Busy)),
+            (A::Wait, Ok(Role::Wait)),
+            (A::NotAllowed, Ok(Role::Forbidden)),
             (
                 A::NoDrop,
                 Err(Error::UnknownTry {
@@ -445,24 +445,21 @@ mod tests {
         ];
 
         for (assignment, expected) in cases {
-            assert_eq!(Assignment::try_from(assignment), expected, "{assignment:?}");
+            assert_eq!(Role::try_from(assignment), expected, "{assignment:?}");
         }
     }
 
     #[test]
     fn role_names_are_unique() {
-        crate::assert_slot_names::<Assignment>();
+        crate::assert_slot_names::<Role>();
     }
 
     #[test]
     fn identifiers_are_unique() {
-        let mut identifiers: Vec<&str> = Assignment::ALL
-            .iter()
-            .map(|slot| slot.identifier())
-            .collect();
+        let mut identifiers: Vec<&str> = Role::ALL.iter().map(|slot| slot.identifier()).collect();
         identifiers.sort();
         identifiers.dedup();
-        assert_eq!(identifiers.len(), Assignment::ALL.len());
+        assert_eq!(identifiers.len(), Role::ALL.len());
     }
 
     #[test]

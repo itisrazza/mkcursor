@@ -56,10 +56,10 @@ pub struct CursorDef {
     /// Duration of each animation frame, in milliseconds.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub frame_duration: Option<u32>,
-    /// Platform roles this cursor claims explicitly, by platform; these take
+    /// Target roles this cursor claims explicitly, by target key; these take
     /// precedence over roles derived from `assign`.
     #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
-    pub platform: IndexMap<String, Roles>,
+    pub target: IndexMap<String, Roles>,
     /// Images drawn for other scales, keyed by scale factor (`"2"`, `"1.5"`).
     /// Images named `<file>@<scale>x` are found without being listed.
     #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
@@ -141,8 +141,8 @@ mod tests {
             frame-duration = 50
 
             [cursors.location]
-            platform.windows = "pin"
-            platform.macos = ["arrow", "arrow-s"]
+            target.windows = "pin"
+            target.macursor = ["arrow", "arrow-s"]
 
             [cursors.text]
             scales.2 = { file = "text-big.png" }
@@ -165,13 +165,13 @@ mod tests {
             ])
         );
         assert_eq!(busy.frame_duration, Some(50));
-        assert!(busy.platform.is_empty());
+        assert!(busy.target.is_empty());
 
         let location = &project.cursors["location"];
-        let roles = |target: &str| location.platform[target].names().to_vec();
+        let roles = |target: &str| location.target[target].names().to_vec();
         assert_eq!(roles("windows"), ["pin"]);
-        assert_eq!(roles("macos"), ["arrow", "arrow-s"]);
-        assert_eq!(location.platform.len(), 2);
+        assert_eq!(roles("macursor"), ["arrow", "arrow-s"]);
+        assert_eq!(location.target.len(), 2);
 
         let scales = &project.cursors["text"].scales;
         assert_eq!(scales.keys().collect::<Vec<_>>(), ["2", "1.5"]);
@@ -205,7 +205,7 @@ mod tests {
             ),
             (
                 "role is not a string",
-                "name = \"a\"\nauthor = \"b\"\n[cursors.x]\nplatform.windows = 1",
+                "name = \"a\"\nauthor = \"b\"\n[cursors.x]\ntarget.windows = 1",
             ),
         ];
         for (description, text) in cases {

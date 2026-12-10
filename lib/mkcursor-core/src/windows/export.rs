@@ -2,7 +2,7 @@
 
 use crate::{Bitmap, Frame};
 
-use super::Assignment;
+use super::Role;
 
 const BITMAPINFOHEADER_SIZE: u32 = 40;
 const ICONDIR_SIZE: usize = 6;
@@ -182,16 +182,16 @@ fn riff(kind: &[u8; 4], data: &[u8]) -> Vec<u8> {
 /// Generates an `install.inf` that copies the cursor files to
 /// `%WINDIR%\Cursors\<scheme>` and registers them as a scheme in Mouse
 /// Properties.
-pub fn install_inf(scheme: &str, files: &[(Assignment, String)]) -> String {
+pub fn install_inf(scheme: &str, files: &[(Role, String)]) -> String {
     let scheme = escape_inf(scheme);
-    let file_for = |slot: Assignment| {
+    let file_for = |slot: Role| {
         files
             .iter()
             .find(|(assigned, _)| *assigned == slot)
             .map(|(_, file)| file)
     };
 
-    let scheme_value = Assignment::SCHEME_ORDER
+    let scheme_value = Role::SCHEME_ORDER
         .iter()
         .map(|&slot| {
             file_for(slot)
@@ -351,10 +351,10 @@ mod tests {
     #[test]
     fn inf_lists_files_in_scheme_order() {
         let files = [
-            (Assignment::Hand, "pointer.cur".to_string()),
-            (Assignment::Arrow, "default.cur".to_string()),
-            (Assignment::Wait, "wait.ani".to_string()),
-            (Assignment::AppStarting, "wait.ani".to_string()),
+            (Role::Hand, "pointer.cur".to_string()),
+            (Role::Arrow, "default.cur".to_string()),
+            (Role::Wait, "wait.ani".to_string()),
+            (Role::AppStarting, "wait.ani".to_string()),
         ];
         let inf = install_inf("100% \"Cursors\"", &files);
 
@@ -364,7 +364,7 @@ mod tests {
             .and_then(|(_, value)| value.strip_suffix('"'))
             .unwrap();
         let entries: Vec<&str> = value.split(',').collect();
-        assert_eq!(entries.len(), Assignment::SCHEME_ORDER.len());
+        assert_eq!(entries.len(), Role::SCHEME_ORDER.len());
         assert_eq!(entries[0], "%10%\\%CUR_DIR%\\default.cur");
         assert_eq!(entries[2], "%10%\\%CUR_DIR%\\wait.ani");
         assert_eq!(entries[3], "%10%\\%CUR_DIR%\\wait.ani");

@@ -71,7 +71,7 @@ fn cursor_from_definition(
         file,
         frames,
         frame_duration,
-        platform,
+        target,
         scales,
     } = definition;
 
@@ -110,7 +110,7 @@ fn cursor_from_definition(
         hotspot,
         scales,
         assignment: assign.or_else(|| Assignment::from_str(name).ok()),
-        platform: platform
+        claims: target
             .into_iter()
             .map(|(target, roles)| (target, roles.names().to_vec()))
             .collect(),

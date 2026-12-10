@@ -1,11 +1,11 @@
-//! Deciding which cursor fills each platform role.
+//! Deciding which cursor fills each target role.
 //!
 //! For every role, in order:
 //!
-//! 1. a cursor claiming it explicitly with `platform.<target> = "<role>"`;
+//! 1. a cursor claiming it explicitly with `target.<key> = "<role>"`;
 //! 2. a cursor whose `assign` is the role's direct match;
 //! 3. a cursor whose `assign` is one of the role's fallbacks, in the order
-//!    the platform lists them.
+//!    the target lists them.
 //!
 //! Two cursors claiming the same role explicitly, or sharing an `assign`,
 //! are rejected by [`validate`] rather than resolved by file order.
@@ -13,35 +13,35 @@
 use std::fmt;
 
 use indexmap::IndexMap;
-use mkcursor_core::{Assignment, Slot, freedesktop, macos, windows};
+use mkcursor_core::{Assignment, Slot, macursor, windows, xcursor};
 
-use crate::{export::Target, project::Project};
+use crate::{project::Project, target::Target};
 
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
 pub enum Error {
     #[error(
-        "cursor `{cursor}`: `platform.{platform}` isn't a platform with its own roles; use one of {}",
+        "cursor `{cursor}`: `target.{target}` isn't a target with its own roles; use one of {}",
         list(valid)
     )]
-    UnknownPlatform {
+    UnknownTarget {
         cursor: String,
-        platform: String,
+        target: String,
         valid: Vec<&'static str>,
     },
 
     #[error(
-        "cursor `{cursor}`: `{role}` isn't a {platform} role; use one of {}",
+        "cursor `{cursor}`: `{role}` isn't a {target} role; use one of {}",
         list(valid)
     )]
     UnknownRole {
         cursor: String,
-        platform: String,
+        target: String,
         role: String,
         valid: Vec<&'static str>,
     },
 
     #[error(
-        "cursors {} all have `assign = \"{}\"`; give each role to one cursor, and use `platform.<target>` for platform-specific art",
+        "cursors {} all have `assign = \"{}\"`; give each role to one cursor, and use `target.<key>` for target-specific art",
         list(cursors),
         assignment.name()
     )]
@@ -51,11 +51,11 @@ pub enum Error {
     },
 
     #[error(
-        "cursors {} all claim the {platform} role `{role}`; keep it on one of them",
+        "cursors {} all claim the {target} role `{role}`; keep it on one of them",
         list(cursors)
     )]
     Collision {
-        platform: String,
+        target: String,
         role: String,
         cursors: Vec<String>,
     },
@@ -72,7 +72,7 @@ fn list(items: &[impl AsRef<str>]) -> String {
 /// Why a cursor fills a role.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Reason {
-    /// The cursor claims the role with `platform.<target>`.
+    /// The cursor claims the role with `target.<key>`.
     Explicit,
     /// The cursor's `assign` is the role's direct match.
     Assigned,
@@ -105,57 +105,32 @@ pub struct Row {
     pub fill: Option<(String, Reason)>,
 }
 
-/// Targets whose roles can be claimed with `platform.<key>`.
-const PLATFORMS: &[Target] = &[Target::Windows, Target::MacOS, Target::FreeDesktop];
-
-fn platform_key(target: Target) -> &'static str {
-    match target {
-        Target::Windows => "windows",
-        Target::MacOS => "macos",
-        Target::FreeDesktop => "freedesktop",
-        Target::Web => "web",
-    }
+/// Targets whose roles can be claimed with `target.<key>`.
+fn claimable() -> impl Iterator<Item = Target> {
+    Target::ALL
+        .iter()
+        .copied()
+        .filter(|target| target.has_own_roles())
 }
 
-fn role_names(target: Target) -> Vec<&'static str> {
-    fn names<S: Slot>() -> Vec<&'static str> {
-        S::ALL.iter().map(|slot| slot.name()).collect()
-    }
-
-    match target {
-        Target::Windows => names::<windows::Assignment>(),
-        Target::MacOS => names::<macos::Assignment>(),
-        Target::FreeDesktop => names::<freedesktop::Cursor>(),
-        Target::Web => Assignment::ALL
-            .iter()
-            .map(|assignment| assignment.name())
-            .collect(),
-    }
-}
-
-/// Checks every platform claim names a real role and that no role is
-/// claimed twice.
+/// Checks every target claim names a real role and that no role is claimed
+/// twice.
 pub fn validate(project: &Project) -> Result<(), Error> {
     for (cursor, definition) in &project.cursors {
-        for (platform, roles) in &definition.platform {
-            let target = PLATFORMS
-                .iter()
-                .copied()
-                .find(|&target| platform_key(target) == platform)
-                .ok_or_else(|| Error::UnknownPlatform {
+        for (key, roles) in &definition.claims {
+            let target = claimable()
+                .find(|target| target.key() == key)
+                .ok_or_else(|| Error::UnknownTarget {
                     cursor: cursor.clone(),
-                    platform: platform.clone(),
-                    valid: PLATFORMS
-                        .iter()
-                        .map(|&target| platform_key(target))
-                        .collect(),
+                    target: key.clone(),
+                    valid: claimable().map(Target::key).collect(),
                 })?;
 
-            let valid = role_names(target);
+            let valid = target.role_names();
             if let Some(role) = roles.iter().find(|role| !valid.contains(&role.as_str())) {
                 return Err(Error::UnknownRole {
                     cursor: cursor.clone(),
-                    platform: platform.clone(),
+                    target: key.clone(),
                     role: role.clone(),
                     valid,
                 });
@@ -172,13 +147,13 @@ pub fn validate(project: &Project) -> Result<(), Error> {
                 .or_default()
                 .push(cursor.clone());
         }
-        for (platform, roles) in &definition.platform {
+        for (target, roles) in &definition.claims {
             let mut roles: Vec<&str> = roles.iter().map(String::as_str).collect();
             roles.sort();
             roles.dedup();
             for role in roles {
                 by_claim
-                    .entry((platform.as_str(), role))
+                    .entry((target.as_str(), role))
                     .or_default()
                     .push(cursor.clone());
             }
@@ -195,11 +170,11 @@ pub fn validate(project: &Project) -> Result<(), Error> {
         });
     }
 
-    if let Some(((platform, role), cursors)) =
+    if let Some(((target, role), cursors)) =
         by_claim.into_iter().find(|(_, cursors)| cursors.len() > 1)
     {
         return Err(Error::Collision {
-            platform: platform.to_string(),
+            target: target.to_string(),
             role: role.to_string(),
             cursors,
         });
@@ -208,14 +183,14 @@ pub fn validate(project: &Project) -> Result<(), Error> {
     Ok(())
 }
 
-fn claimed_by<'a>(project: &'a Project, platform: &str, role: &str) -> Option<&'a str> {
+fn claimed_by<'a>(project: &'a Project, target: Target, role: &str) -> Option<&'a str> {
     project
         .cursors
         .iter()
         .find(|(_, cursor)| {
             cursor
-                .platform
-                .get(platform)
+                .claims
+                .get(target.key())
                 .is_some_and(|roles| roles.iter().any(|claimed| claimed == role))
         })
         .map(|(name, _)| name.as_str())
@@ -229,16 +204,14 @@ fn assigned_to(project: &Project, assignment: Assignment) -> Option<&str> {
         .map(|(name, _)| name.as_str())
 }
 
-/// Fills each of a platform's roles. Assumes the project passed
+/// Fills each of a target's roles. Assumes the project passed
 /// [`validate`].
 pub fn fill<S: Slot>(project: &Project, target: Target) -> Vec<Fill<S>> {
-    let platform = platform_key(target);
-
     S::ALL
         .iter()
         .filter_map(|&slot| {
             let explicit =
-                claimed_by(project, platform, slot.name()).map(|cursor| (cursor, Reason::Explicit));
+                claimed_by(project, target, slot.name()).map(|cursor| (cursor, Reason::Explicit));
             let derived = || {
                 slot.sources()
                     .iter()
@@ -278,9 +251,9 @@ pub fn plan(project: &Project, target: Target) -> Vec<Row> {
     }
 
     match target {
-        Target::Windows => rows::<windows::Assignment>(project, target),
-        Target::MacOS => rows::<macos::Assignment>(project, target),
-        Target::FreeDesktop => rows::<freedesktop::Cursor>(project, target),
+        Target::Windows => rows::<windows::Role>(project, target),
+        Target::MaCursor => rows::<macursor::Role>(project, target),
+        Target::Xcursor => rows::<xcursor::Role>(project, target),
         Target::Web => Assignment::ALL
             .iter()
             .map(|&assignment| Row {
@@ -292,10 +265,10 @@ pub fn plan(project: &Project, target: Target) -> Vec<Row> {
     }
 }
 
-/// Whether a cursor is meant only for the platforms it claims roles on.
-pub fn is_platform_only(project: &Project, cursor: &str) -> bool {
+/// Whether a cursor is meant only for the targets it claims roles on.
+pub fn is_target_only(project: &Project, cursor: &str) -> bool {
     let definition = &project.cursors[cursor];
-    definition.assignment.is_none() && !definition.platform.is_empty()
+    definition.assignment.is_none() && !definition.claims.is_empty()
 }
 
 #[cfg(test)]
@@ -340,8 +313,8 @@ mod tests {
         let project = project(
             "[cursors.default]\n\
              [cursors.wait]\n\
-             [cursors.pin]\nplatform.windows = \"pin\"\n\
-             [cursors.mac-arrow]\nplatform.macos = [\"arrow\", \"arrow-s\"]\n",
+             [cursors.pin]\ntarget.windows = \"pin\"\n\
+             [cursors.mac-arrow]\ntarget.macursor = [\"arrow\", \"arrow-s\"]\n",
         );
         validate(&project).expect("project is valid");
 
@@ -362,17 +335,17 @@ mod tests {
             assert_eq!(role(&windows, name), expected, "windows {name}");
         }
 
-        let macos = plan(&project, Target::MacOS);
+        let macursor = plan(&project, Target::MaCursor);
         assert_eq!(
-            role(&macos, "arrow"),
+            role(&macursor, "arrow"),
             Some(("mac-arrow".into(), Reason::Explicit))
         );
         assert_eq!(
-            role(&macos, "arrow-s"),
+            role(&macursor, "arrow-s"),
             Some(("mac-arrow".into(), Reason::Explicit))
         );
         assert_eq!(
-            role(&macos, "busy"),
+            role(&macursor, "busy"),
             Some(("wait".into(), Reason::Fallback(Assignment::Wait)))
         );
     }
@@ -381,9 +354,9 @@ mod tests {
     fn rejects_ambiguous_and_unknown_claims() {
         let cases = [
             (
-                "[cursors.pin]\nplatform.windows = \"pin\"\n[cursors.other]\nplatform.windows = [\"pin\"]\n",
+                "[cursors.pin]\ntarget.windows = \"pin\"\n[cursors.other]\ntarget.windows = [\"pin\"]\n",
                 Error::Collision {
-                    platform: "windows".into(),
+                    target: "windows".into(),
                     role: "pin".into(),
                     cursors: vec!["pin".into(), "other".into()],
                 },
@@ -396,11 +369,11 @@ mod tests {
                 },
             ),
             (
-                "[cursors.pin]\nplatform.amiga = \"pin\"\n",
-                Error::UnknownPlatform {
+                "[cursors.pin]\ntarget.amiga = \"pin\"\n",
+                Error::UnknownTarget {
                     cursor: "pin".into(),
-                    platform: "amiga".into(),
-                    valid: vec!["windows", "macos", "freedesktop"],
+                    target: "amiga".into(),
+                    valid: vec!["windows", "macursor", "xcursor"],
                 },
             ),
         ];
@@ -408,7 +381,7 @@ mod tests {
             assert_eq!(validate(&project(cursors)), Err(expected), "{cursors}");
         }
 
-        let unknown_role = validate(&project("[cursors.pin]\nplatform.windows = \"pinn\"\n"));
+        let unknown_role = validate(&project("[cursors.pin]\ntarget.windows = \"pinn\"\n"));
         assert!(
             matches!(&unknown_role, Err(Error::UnknownRole { role, valid, .. }) if role == "pinn" && valid.contains(&"pin")),
             "{unknown_role:?}"
@@ -417,18 +390,18 @@ mod tests {
 
     #[test]
     fn the_same_cursor_may_claim_a_role_twice() {
-        let project = project("[cursors.pin]\nplatform.windows = [\"pin\", \"pin\"]\n");
+        let project = project("[cursors.pin]\ntarget.windows = [\"pin\", \"pin\"]\n");
         assert_eq!(validate(&project), Ok(()));
     }
 
     #[test]
-    fn freedesktop_has_x11_only_roles() {
-        let project = project("[cursors.other]\nplatform.freedesktop = \"pencil\"\n");
+    fn xcursor_has_x11_only_roles() {
+        let project = project("[cursors.other]\ntarget.xcursor = \"pencil\"\n");
         validate(&project).expect("project is valid");
         assert_eq!(
-            role(&plan(&project, Target::FreeDesktop), "pencil"),
+            role(&plan(&project, Target::Xcursor), "pencil"),
             Some(("other".into(), Reason::Explicit))
         );
-        assert!(is_platform_only(&project, "other"));
+        assert!(is_target_only(&project, "other"));
     }
 }

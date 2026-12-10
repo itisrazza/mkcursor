@@ -11,7 +11,7 @@
 //! ask for legacy X11 names too, so each cursor is also written under its
 //! [`aliases`].
 //!
-//! * [FreeDesktop: Cursor conventions specification](https://www.freedesktop.org/specifications/cursor-spec/)
+//! * [FreeDesktop: Role conventions specification](https://www.freedesktop.org/specifications/cursor-spec/)
 //! * [Xcursor(3)](https://www.x.org/releases/current/doc/man/man3/Xcursor.3.xhtml)
 //! * [Bibata cursor theme X11 names and aliases](https://github.com/ful1e5/Bibata_Cursor/blob/main/configs/normal/x.build.toml)
 
@@ -20,7 +20,7 @@ use crate::{Assignment, Frame};
 /// A FreeDesktop cursor role: a standard (CSS) name, or an X11 cursor with
 /// no standard equivalent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Cursor {
+pub enum Role {
     Standard(Assignment),
     XCursor,
     CenterPtr,
@@ -44,7 +44,7 @@ pub enum Cursor {
     LrAngle,
 }
 
-impl TryFrom<Assignment> for Cursor {
+impl TryFrom<Assignment> for Role {
     type Error = crate::Error;
 
     fn try_from(assignment: Assignment) -> Result<Self, Self::Error> {
@@ -52,7 +52,7 @@ impl TryFrom<Assignment> for Cursor {
     }
 }
 
-impl crate::Slot for Cursor {
+impl crate::Slot for Role {
     const ALL: &'static [Self] = &[
         Self::Standard(Assignment::Default),
         Self::Standard(Assignment::ContextMenu),
@@ -112,27 +112,27 @@ impl crate::Slot for Cursor {
 
     fn name(self) -> &'static str {
         match self {
-            Cursor::Standard(assignment) => assignment.name(),
-            Cursor::XCursor => "x-cursor",
-            Cursor::CenterPtr => "center-ptr",
-            Cursor::RightPtr => "right-ptr",
-            Cursor::Pencil => "pencil",
-            Cursor::ColorPicker => "color-picker",
-            Cursor::DotBox => "dotbox",
-            Cursor::DndAsk => "dnd-ask",
-            Cursor::PointerMove => "pointer-move",
-            Cursor::UpArrow => "up-arrow",
-            Cursor::DownArrow => "down-arrow",
-            Cursor::LeftArrow => "left-arrow",
-            Cursor::RightArrow => "right-arrow",
-            Cursor::TopTee => "top-tee",
-            Cursor::BottomTee => "bottom-tee",
-            Cursor::LeftTee => "left-tee",
-            Cursor::RightTee => "right-tee",
-            Cursor::UlAngle => "ul-angle",
-            Cursor::UrAngle => "ur-angle",
-            Cursor::LlAngle => "ll-angle",
-            Cursor::LrAngle => "lr-angle",
+            Role::Standard(assignment) => assignment.name(),
+            Role::XCursor => "x-cursor",
+            Role::CenterPtr => "center-ptr",
+            Role::RightPtr => "right-ptr",
+            Role::Pencil => "pencil",
+            Role::ColorPicker => "color-picker",
+            Role::DotBox => "dotbox",
+            Role::DndAsk => "dnd-ask",
+            Role::PointerMove => "pointer-move",
+            Role::UpArrow => "up-arrow",
+            Role::DownArrow => "down-arrow",
+            Role::LeftArrow => "left-arrow",
+            Role::RightArrow => "right-arrow",
+            Role::TopTee => "top-tee",
+            Role::BottomTee => "bottom-tee",
+            Role::LeftTee => "left-tee",
+            Role::RightTee => "right-tee",
+            Role::UlAngle => "ul-angle",
+            Role::UrAngle => "ur-angle",
+            Role::LlAngle => "ll-angle",
+            Role::LrAngle => "lr-angle",
         }
     }
 
@@ -142,51 +142,51 @@ impl crate::Slot for Cursor {
         use Assignment as A;
 
         match self {
-            Cursor::Standard(A::Default) => &[A::Default],
-            Cursor::Standard(A::ContextMenu) => &[A::ContextMenu],
-            Cursor::Standard(A::Help) => &[A::Help],
-            Cursor::Standard(A::Pointer) => &[A::Pointer],
-            Cursor::Standard(A::Progress) => &[A::Progress, A::Wait],
-            Cursor::Standard(A::Wait) => &[A::Wait, A::Progress],
-            Cursor::Standard(A::Cell) => &[A::Cell, A::Crosshair],
-            Cursor::Standard(A::Crosshair) => &[A::Crosshair],
-            Cursor::Standard(A::Text) => &[A::Text],
-            Cursor::Standard(A::VerticalText) => &[A::VerticalText, A::Text],
-            Cursor::Standard(A::Alias) => &[A::Alias],
-            Cursor::Standard(A::Copy) => &[A::Copy],
-            Cursor::Standard(A::Move) => &[A::Move, A::AllScroll],
-            Cursor::Standard(A::NoDrop) => &[A::NoDrop, A::NotAllowed],
-            Cursor::Standard(A::NotAllowed) => &[A::NotAllowed, A::NoDrop],
-            Cursor::Standard(A::Grab) => &[A::Grab],
-            Cursor::Standard(A::Grabbing) => &[A::Grabbing],
-            Cursor::Standard(A::AllScroll) => &[A::AllScroll, A::Move],
-            Cursor::Standard(A::ColResize) => &[A::ColResize, A::EwResize],
-            Cursor::Standard(A::RowResize) => &[A::RowResize, A::NsResize],
-            Cursor::Standard(A::NResize) => &[A::NResize, A::NsResize, A::RowResize],
-            Cursor::Standard(A::EResize) => &[A::EResize, A::EwResize, A::ColResize],
-            Cursor::Standard(A::SResize) => &[A::SResize, A::NsResize, A::RowResize],
-            Cursor::Standard(A::WResize) => &[A::WResize, A::EwResize, A::ColResize],
-            Cursor::Standard(A::NeResize) => &[A::NeResize, A::NeswResize],
-            Cursor::Standard(A::NwResize) => &[A::NwResize, A::NwseResize],
-            Cursor::Standard(A::SeResize) => &[A::SeResize, A::NwseResize],
-            Cursor::Standard(A::SwResize) => &[A::SwResize, A::NeswResize],
-            Cursor::Standard(A::EwResize) => &[A::EwResize, A::ColResize],
-            Cursor::Standard(A::NsResize) => &[A::NsResize, A::RowResize],
-            Cursor::Standard(A::NeswResize) => &[A::NeswResize],
-            Cursor::Standard(A::NwseResize) => &[A::NwseResize],
-            Cursor::Standard(A::ZoomIn) => &[A::ZoomIn],
-            Cursor::Standard(A::ZoomOut) => &[A::ZoomOut],
+            Role::Standard(A::Default) => &[A::Default],
+            Role::Standard(A::ContextMenu) => &[A::ContextMenu],
+            Role::Standard(A::Help) => &[A::Help],
+            Role::Standard(A::Pointer) => &[A::Pointer],
+            Role::Standard(A::Progress) => &[A::Progress, A::Wait],
+            Role::Standard(A::Wait) => &[A::Wait, A::Progress],
+            Role::Standard(A::Cell) => &[A::Cell, A::Crosshair],
+            Role::Standard(A::Crosshair) => &[A::Crosshair],
+            Role::Standard(A::Text) => &[A::Text],
+            Role::Standard(A::VerticalText) => &[A::VerticalText, A::Text],
+            Role::Standard(A::Alias) => &[A::Alias],
+            Role::Standard(A::Copy) => &[A::Copy],
+            Role::Standard(A::Move) => &[A::Move, A::AllScroll],
+            Role::Standard(A::NoDrop) => &[A::NoDrop, A::NotAllowed],
+            Role::Standard(A::NotAllowed) => &[A::NotAllowed, A::NoDrop],
+            Role::Standard(A::Grab) => &[A::Grab],
+            Role::Standard(A::Grabbing) => &[A::Grabbing],
+            Role::Standard(A::AllScroll) => &[A::AllScroll, A::Move],
+            Role::Standard(A::ColResize) => &[A::ColResize, A::EwResize],
+            Role::Standard(A::RowResize) => &[A::RowResize, A::NsResize],
+            Role::Standard(A::NResize) => &[A::NResize, A::NsResize, A::RowResize],
+            Role::Standard(A::EResize) => &[A::EResize, A::EwResize, A::ColResize],
+            Role::Standard(A::SResize) => &[A::SResize, A::NsResize, A::RowResize],
+            Role::Standard(A::WResize) => &[A::WResize, A::EwResize, A::ColResize],
+            Role::Standard(A::NeResize) => &[A::NeResize, A::NeswResize],
+            Role::Standard(A::NwResize) => &[A::NwResize, A::NwseResize],
+            Role::Standard(A::SeResize) => &[A::SeResize, A::NwseResize],
+            Role::Standard(A::SwResize) => &[A::SwResize, A::NeswResize],
+            Role::Standard(A::EwResize) => &[A::EwResize, A::ColResize],
+            Role::Standard(A::NsResize) => &[A::NsResize, A::RowResize],
+            Role::Standard(A::NeswResize) => &[A::NeswResize],
+            Role::Standard(A::NwseResize) => &[A::NwseResize],
+            Role::Standard(A::ZoomIn) => &[A::ZoomIn],
+            Role::Standard(A::ZoomOut) => &[A::ZoomOut],
             _ => &[],
         }
     }
 }
 
-impl Cursor {
+impl Role {
     /// The file names this cursor is written as: its main name, then
     /// aliases.
     pub fn file_names(self) -> Vec<&'static str> {
         match self {
-            Cursor::Standard(assignment) => std::iter::once(assignment.name())
+            Role::Standard(assignment) => std::iter::once(assignment.name())
                 .chain(aliases(assignment).iter().copied())
                 .collect(),
             _ => self.x11_names().to_vec(),
@@ -195,27 +195,27 @@ impl Cursor {
 
     fn x11_names(self) -> &'static [&'static str] {
         match self {
-            Cursor::Standard(_) => &[],
-            Cursor::XCursor => &["X_cursor", "x-cursor", "pirate"],
-            Cursor::CenterPtr => &["center_ptr"],
-            Cursor::RightPtr => &["right_ptr", "draft_large", "draft_small"],
-            Cursor::Pencil => &["pencil", "draft"],
-            Cursor::ColorPicker => &["tcross", "color-picker"],
-            Cursor::DotBox => &["dotbox", "dot_box_mask", "draped_box", "icon", "target"],
-            Cursor::DndAsk => &["dnd-ask"],
-            Cursor::PointerMove => &["pointer-move"],
-            Cursor::UpArrow => &["sb_up_arrow", "up-arrow"],
-            Cursor::DownArrow => &["sb_down_arrow", "down-arrow"],
-            Cursor::LeftArrow => &["sb_left_arrow", "left-arrow"],
-            Cursor::RightArrow => &["sb_right_arrow", "right-arrow"],
-            Cursor::TopTee => &["top_tee"],
-            Cursor::BottomTee => &["bottom_tee"],
-            Cursor::LeftTee => &["left_tee"],
-            Cursor::RightTee => &["right_tee"],
-            Cursor::UlAngle => &["ul_angle"],
-            Cursor::UrAngle => &["ur_angle"],
-            Cursor::LlAngle => &["ll_angle"],
-            Cursor::LrAngle => &["lr_angle"],
+            Role::Standard(_) => &[],
+            Role::XCursor => &["X_cursor", "x-cursor", "pirate"],
+            Role::CenterPtr => &["center_ptr"],
+            Role::RightPtr => &["right_ptr", "draft_large", "draft_small"],
+            Role::Pencil => &["pencil", "draft"],
+            Role::ColorPicker => &["tcross", "color-picker"],
+            Role::DotBox => &["dotbox", "dot_box_mask", "draped_box", "icon", "target"],
+            Role::DndAsk => &["dnd-ask"],
+            Role::PointerMove => &["pointer-move"],
+            Role::UpArrow => &["sb_up_arrow", "up-arrow"],
+            Role::DownArrow => &["sb_down_arrow", "down-arrow"],
+            Role::LeftArrow => &["sb_left_arrow", "left-arrow"],
+            Role::RightArrow => &["sb_right_arrow", "right-arrow"],
+            Role::TopTee => &["top_tee"],
+            Role::BottomTee => &["bottom_tee"],
+            Role::LeftTee => &["left_tee"],
+            Role::RightTee => &["right_tee"],
+            Role::UlAngle => &["ul_angle"],
+            Role::UrAngle => &["ur_angle"],
+            Role::LlAngle => &["ll_angle"],
+            Role::LrAngle => &["lr_angle"],
         }
     }
 }
@@ -430,7 +430,7 @@ mod tests {
     fn file_names_never_repeat_across_cursors() {
         use crate::Slot;
 
-        let mut names: Vec<&str> = Cursor::ALL
+        let mut names: Vec<&str> = Role::ALL
             .iter()
             .flat_map(|cursor| cursor.file_names())
             .collect();
@@ -442,27 +442,24 @@ mod tests {
 
     #[test]
     fn role_names_are_unique() {
-        crate::assert_slot_names::<Cursor>();
+        crate::assert_slot_names::<Role>();
     }
 
     #[test]
     fn standard_cursors_fall_back_on_related_ones() {
         let cases = [
-            (
-                Assignment::Default,
-                Ok(Cursor::Standard(Assignment::Default)),
-            ),
-            (Assignment::Wait, Ok(Cursor::Standard(Assignment::Wait))),
-            (Assignment::ZoomIn, Ok(Cursor::Standard(Assignment::ZoomIn))),
+            (Assignment::Default, Ok(Role::Standard(Assignment::Default))),
+            (Assignment::Wait, Ok(Role::Standard(Assignment::Wait))),
+            (Assignment::ZoomIn, Ok(Role::Standard(Assignment::ZoomIn))),
         ];
         for (assignment, expected) in cases {
-            assert_eq!(Cursor::try_from(assignment), expected, "{assignment:?}");
+            assert_eq!(Role::try_from(assignment), expected, "{assignment:?}");
         }
 
         use crate::Slot;
-        let progress = Cursor::Standard(Assignment::Progress).sources();
+        let progress = Role::Standard(Assignment::Progress).sources();
         assert_eq!(progress, [Assignment::Progress, Assignment::Wait]);
-        assert_eq!(Cursor::Pencil.sources(), [] as [Assignment; 0]);
+        assert_eq!(Role::Pencil.sources(), [] as [Assignment; 0]);
     }
 
     #[test]

@@ -1,9 +1,9 @@
 use std::path::PathBuf;
 
-use mkcursor_core::freedesktop::{Cursor, encode_xcursor, index_theme};
+use mkcursor_core::xcursor::{Role, encode_xcursor, index_theme};
 
-use super::{Build, Error, Target, Warning, file_name, write};
-use crate::{io::ProjectStore, roles};
+use super::{Build, Error, Warning, file_name, write};
+use crate::{io::ProjectStore, roles, target::Target};
 
 /// Common cursor sizes across GNOME, KDE and XFCE scaling settings.
 const SIZES: &[u32] = &[24, 32, 48, 64, 96];
@@ -21,7 +21,7 @@ pub fn export(build: &Build, output: &mut dyn ProjectStore) -> Result<Vec<Warnin
         index_theme(&metadata.name, &comment).as_bytes(),
     )?;
 
-    let fills = roles::fill::<Cursor>(build.project, Target::FreeDesktop);
+    let fills = roles::fill::<Role>(build.project, Target::Xcursor);
 
     let mut used: Vec<&str> = fills.iter().map(|fill| fill.cursor.as_str()).collect();
     used.sort();

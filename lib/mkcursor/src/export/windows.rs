@@ -1,10 +1,10 @@
 use mkcursor_core::windows::{
-    Assignment,
+    Role,
     export::{AniInfo, encode_ani, encode_cur, install_inf},
 };
 
-use super::{Build, Error, Target, Warning, file_name, write};
-use crate::{io::ProjectStore, roles};
+use super::{Build, Error, Warning, file_name, write};
+use crate::{io::ProjectStore, roles, target::Target};
 
 /// Sizes Windows picks from as the cursor size setting changes.
 const SIZES: &[u32] = &[32, 48, 64, 96, 128];
@@ -12,8 +12,8 @@ const SIZES: &[u32] = &[32, 48, 64, 96, 128];
 const NOMINAL: u32 = 32;
 
 pub fn export(build: &Build, output: &mut dyn ProjectStore) -> Result<Vec<Warning>, Error> {
-    let fills = roles::fill::<Assignment>(build.project, Target::Windows);
-    let slots: Vec<(Assignment, &str)> = fills
+    let fills = roles::fill::<Role>(build.project, Target::Windows);
+    let slots: Vec<(Role, &str)> = fills
         .iter()
         .map(|fill| (fill.slot, fill.cursor.as_str()))
         .collect();
@@ -27,7 +27,7 @@ pub fn export(build: &Build, output: &mut dyn ProjectStore) -> Result<Vec<Warnin
         .map(|&cursor| write_cursor(build, cursor, output).map(|file| (cursor, file)))
         .collect::<Result<Vec<_>, _>>()?;
 
-    let slot_files: Vec<(Assignment, String)> = slots
+    let slot_files: Vec<(Role, String)> = slots
         .iter()
         .filter_map(|(slot, cursor)| {
             files

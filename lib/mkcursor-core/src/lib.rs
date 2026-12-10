@@ -4,10 +4,10 @@ use serde::{Deserialize, Serialize};
 
 pub mod project;
 
-// Platforms
-pub mod freedesktop;
-pub mod macos;
+// Targets
+pub mod macursor;
 pub mod windows;
+pub mod xcursor;
 
 /// A straight-alpha RGBA8 image.
 #[derive(Debug, Clone, PartialEq)]
