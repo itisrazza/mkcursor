@@ -10,7 +10,7 @@ use mkcursor::{
 const SQUARE: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="8" height="8" fill="#000"/></svg>"##;
 
 fn project(cursors: &str, images: &[&str]) -> Project {
-    let manifest = format!("name = \"Test\"\nauthor = \"Me\"\n{cursors}");
+    let manifest = format!("version = 0\nname = \"Test\"\nauthor = \"Me\"\n{cursors}");
     let mut store = MemoryStore::new();
     store
         .put(Path::new(PROJECT_FILE), manifest.as_bytes())

@@ -390,7 +390,7 @@ mod tests {
             })
     }
 
-    const HEADER: &str = "name = \"Test\"\nauthor = \"Me\"\n";
+    const HEADER: &str = "version = 0\nname = \"Test\"\nauthor = \"Me\"\n";
 
     #[test]
     fn resolves_cursor_images_and_assignments() {

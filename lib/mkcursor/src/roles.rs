@@ -278,7 +278,7 @@ mod tests {
     use std::path::Path;
 
     fn project(cursors: &str) -> Project {
-        let manifest = format!("name = \"Test\"\nauthor = \"Me\"\n{cursors}");
+        let manifest = format!("version = 0\nname = \"Test\"\nauthor = \"Me\"\n{cursors}");
         let mut store = MemoryStore::new();
         store
             .put(Path::new(PROJECT_FILE), manifest.as_bytes())

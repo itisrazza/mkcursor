@@ -50,6 +50,7 @@ Leave as much empty canvas as you like. mkcursor crops each cursor to its visibl
 ## Project file
 
 ```toml
+version = 0               # the project file format; 1 from mkcursor 1.0
 name = "My Cursors"
 author = "Your Name"
 license = "MIT License"   # optional
