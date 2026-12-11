@@ -61,7 +61,7 @@ It writes the images as PNGs, with a `mkcursor.toml` that gives each cursor the 
 
 ## Apps
 
-The same compiler comes as an app, for the web and the desktop, for when a window is easier than a terminal. It opens a project folder and shows each cursor's art with its hotspot and crop, what every target will render, which cursor fills each role and why, and every problem as you change things. Changes go into `mkcursor.toml`, keeping your comments, so the command line and CI build exactly what you see.
+The same compiler comes as an app, for the web and the desktop, for when a window is easier than a terminal. It opens a project folder and shows each cursor's art with its hotspot and crop, what every target will render, which cursor fills each role and why, and every problem as you change things. Changes are saved into `mkcursor.toml`, keeping your comments, so the command line and CI build exactly what you see.
 
 It never edits art: keep drawing in your own tools, and the app picks up saved changes when its window comes back into focus.
 
@@ -74,7 +74,7 @@ Both can also import packs, and build packs as downloads. See [docs/development.
 
 Draw each cursor at its real size: one unit of the source canvas becomes one pixel at 100% scale (one point on macOS). SVGs are re-rendered for each size, so they stay sharp on high-DPI displays; PNGs are upscaled.
 
-Leave as much empty canvas as you like. mkcursor crops each cursor to its visible pixels (shadows included), then pads the set up to the smallest standard size that fits its largest cursor (16, 24, 32, 48, 64, 96, 128 or 256).
+Leave as much empty canvas as you like. mkcursor crops each cursor to its visible pixels (shadows included), rounded out to whole pixels so nothing is resampled at a fraction, then pads the set up to the smallest standard size that fits its largest cursor (16, 24, 32, 48, 64, 96, 128 or 256).
 
 ## Project file
 

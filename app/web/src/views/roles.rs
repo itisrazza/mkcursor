@@ -196,11 +196,9 @@ fn RoleInspector(target: Target, role: &'static str) -> impl IntoView {
         .iter()
         .enumerate()
         .flat_map(|(rank, assignment)| {
-            let analysis = analysis.clone();
             analysis
-                .project
+                .cursors
                 .iter()
-                .flat_map(|project| project.cursors.iter())
                 .filter(|(_, cursor)| cursor.assignment == Some(*assignment))
                 .map(|(name, _)| {
                     let why = if rank == 0 {
@@ -221,26 +219,26 @@ fn RoleInspector(target: Target, role: &'static str) -> impl IntoView {
     let claim = move |ev| {
         let chosen = event_target_value(&ev);
         let analysis = analysis_for_claim.clone();
-        ctx.edit(|document| {
+        ctx.change(move |project| {
             // One cursor claims a role at most: take it from the others.
-            for (cursor, _) in &analysis.definitions {
+            for cursor in analysis.definitions.keys() {
                 let claims = claims_of(&analysis, target, cursor);
                 let has = claims.iter().any(|claim| claim == role);
                 let wants = *cursor == chosen;
                 if has == wants {
                     continue;
                 }
-                let mut next: Vec<&str> = claims
-                    .iter()
-                    .map(String::as_str)
-                    .filter(|claim| *claim != role)
-                    .collect();
+                let mut next: Vec<String> =
+                    claims.into_iter().filter(|claim| claim != role).collect();
                 if wants {
-                    next.push(role);
+                    next.push(role.to_string());
                 }
-                document.set_claims(cursor, target, &next)?;
+                project.edit_cursor(cursor, |definition| {
+                    super::editor::set_claims(definition, target, next)
+                })?;
             }
-            Ok(())
+            // Claims change no art.
+            Ok(Vec::new())
         });
     };
 

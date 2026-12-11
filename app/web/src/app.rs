@@ -80,8 +80,8 @@ pub fn App() -> impl IntoView {
     let focus = window_event_listener(ev::focus, move |_| ctx.reload(true));
     let unload = window_event_listener(ev::beforeunload, move |event| {
         let dirty = ctx
-            .session
-            .with_untracked(|session| session.as_ref().is_some_and(|session| session.is_dirty()));
+            .analysis
+            .with_untracked(|analysis| analysis.as_ref().is_some_and(|analysis| analysis.dirty));
         if dirty {
             event.prevent_default();
         }
@@ -140,17 +140,14 @@ fn Workspace() -> impl IntoView {
             })
         })
     };
-    let dirty = move || {
-        ctx.session
-            .with(|session| session.as_ref().is_some_and(|s| s.is_dirty()))
-    };
+    let dirty = move || ctx.analysis.with(|a| a.as_ref().is_some_and(|a| a.dirty));
     let can_undo = move || {
-        ctx.session
-            .with(|session| session.as_ref().is_some_and(|s| !s.undo.is_empty()))
+        ctx.analysis
+            .with(|a| a.as_ref().is_some_and(|a| a.can_undo))
     };
     let can_redo = move || {
-        ctx.session
-            .with(|session| session.as_ref().is_some_and(|s| !s.redo.is_empty()))
+        ctx.analysis
+            .with(|a| a.as_ref().is_some_and(|a| a.can_redo))
     };
     let has_folder = move || {
         ctx.session
@@ -224,8 +221,8 @@ fn StatusBar() -> impl IntoView {
             if let Some(size) = analysis.base_size() {
                 parts.push(format!("set extent {size} px"));
             }
-            if let Some(project) = &analysis.project {
-                parts.push(format!("{} targets", project.build.targets.len()));
+            if let Some(settings) = &analysis.settings {
+                parts.push(format!("{} targets", settings.targets.len()));
             }
             let errors = analysis.errors();
             let warnings = analysis.problems.len() - errors;
@@ -234,8 +231,8 @@ fn StatusBar() -> impl IntoView {
         })
     };
     let saved = move || {
-        ctx.session.with(|session| match session {
-            Some(session) if session.is_dirty() => "unsaved",
+        ctx.analysis.with(|analysis| match analysis {
+            Some(analysis) if analysis.dirty => "unsaved",
             Some(_) => "saved",
             None => "",
         })

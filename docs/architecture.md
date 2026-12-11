@@ -35,11 +35,15 @@ Importing runs this backwards: a target's `decode` module reads the files into f
 
 ## Editing projects
 
-The apps change `mkcursor.toml` through `edit::Document`, which edits the file as text with `toml_edit`, keeping the author's comments, key order and formatting. It only writes what it's told; reopening the text with `Project::open_with` checks the result, as for a file written by hand. Art is never edited: the apps read the images people export from their own tools.
+A `Project` stays editable once open. `Project::edit_cursor`, `add_cursor`, `remove_cursor`, `rename_cursor` and `set_build` change the model in place, resolving only the cursor they touch; a change that doesn't resolve is refused and leaves the project as it was. Each `Cursor` keeps the `core::project::CursorDef` it was resolved from (`Cursor::definition`).
+
+Nothing is written until `Project::commit`, which puts `mkcursor.toml` back through the store. `Project::to_toml` gives the same text without writing. Both go through `edit::Document`, which edits the file as text with `toml_edit`: only the keys that changed since the last commit are written, so the author's comments, key order and formatting stay. Art is never edited: the apps read the images people export from their own tools.
+
+`render::Images` caches decoded images by path and content, so an app can reload artwork after an edit with `Artwork::load_with` and decode only the files that changed. `Build::from_artwork` builds from artwork loaded that way; it exports exactly what `Build::new` does from scratch.
 
 ## The apps
 
-The web and desktop apps are one app. `app/web` runs mkcursor itself in WebAssembly: every change to the project file opens it again through a `MemoryStore` (`state::Analysis`), so the problems, role maps and rendered previews always match what `mkcursor build` would do. Builds run in the page too, exporting into a `MemoryStore` before the files are written or zipped.
+The web and desktop apps are one app. `app/web` runs mkcursor itself in WebAssembly: it keeps one `Project` open (`model::Live`) and applies each edit to it, re-rendering only the cursors an edit touched, so the problems, role maps and rendered previews always match what `mkcursor build` would do. Undo and the TOML tab work on the project file's text, which is reopened when edited directly. Saving commits the project to the folder. Builds run in the page too, exporting into a `MemoryStore` before the files are written or zipped.
 
 Only moving bytes is left to the host, in `app/web/src/host.js`:
 

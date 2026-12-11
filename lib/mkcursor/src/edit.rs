@@ -11,7 +11,11 @@ use std::{
     str::FromStr,
 };
 
-use mkcursor_core::{Assignment, project::ProjectFile};
+use indexmap::IndexMap;
+use mkcursor_core::{
+    Assignment,
+    project::{BuildDef, CursorDef, Hotspot as CoreHotspot, ProjectFile, Roles, ScaleDef},
+};
 use toml_edit::{Array, DocumentMut, Item, Table, TableLike, Value};
 
 use crate::{cursor::Hotspot, project::PROJECT_FILE, target::Target};
@@ -244,6 +248,103 @@ impl Document {
         Ok(())
     }
 
+    /// Writes the name, author and licence where they differ from the file.
+    pub(crate) fn sync_metadata(&mut self, name: &str, author: &str, license: Option<&str>) {
+        let current = |document: &DocumentMut, key: &str| {
+            document.get(key).and_then(Item::as_str).map(str::to_string)
+        };
+        if current(&self.document, "name").as_deref() != Some(name) {
+            self.set_name(name);
+        }
+        if current(&self.document, "author").as_deref() != Some(author) {
+            self.set_author(author);
+        }
+        if current(&self.document, "license").as_deref() != license {
+            self.set_license(license);
+        }
+    }
+
+    /// Writes the `[build]` keys that differ between `before`, as the file
+    /// holds them, and `after`.
+    pub(crate) fn sync_build(&mut self, before: &BuildDef, after: &BuildDef) {
+        if before.targets != after.targets {
+            let value = after
+                .targets
+                .as_ref()
+                .map(|targets| Value::Array(targets.iter().map(String::as_str).collect()));
+            self.set_build("targets", value)
+                .expect("the file parsed, so `build` is a table");
+        }
+        if before.output != after.output {
+            self.set_build("output", after.output.as_deref().map(path))
+                .expect("the file parsed, so `build` is a table");
+        }
+    }
+
+    /// Writes the cursor's keys that differ between `before`, as the file
+    /// holds them, and `after`.
+    pub(crate) fn sync_cursor(
+        &mut self,
+        name: &str,
+        before: &CursorDef,
+        after: &CursorDef,
+    ) -> Result<(), Error> {
+        if before == after {
+            return Ok(());
+        }
+        let table = self.cursor(name)?;
+        if before.assign != after.assign {
+            set(table, "assign", after.assign.map(|a| Value::from(a.name())));
+        }
+        if before.hotspot != after.hotspot {
+            set(table, "hotspot", after.hotspot.map(core_point));
+        }
+        if before.file != after.file {
+            set(table, "file", after.file.as_deref().map(path));
+        }
+        if before.frames != after.frames {
+            set(table, "frames", after.frames.as_deref().map(paths));
+        }
+        if before.frame_duration != after.frame_duration {
+            let value = after.frame_duration.map(|ms| Value::from(i64::from(ms)));
+            set(table, "frame-duration", value);
+        }
+        if before.target != after.target {
+            sync_entries(
+                table,
+                "target",
+                &before.target,
+                &after.target,
+                |claims, key, roles| {
+                    set(claims, key, roles.map(roles_value));
+                    Ok(())
+                },
+            )?;
+        }
+        if before.scales != after.scales {
+            sync_entries(
+                table,
+                "scales",
+                &before.scales,
+                &after.scales,
+                |scales, key, scale| {
+                    let empty = ScaleDef::default();
+                    let scale = scale.unwrap_or(&empty);
+                    if let Some(entry) = child(scales, key, *scale != empty)? {
+                        set(entry, "file", scale.file.as_deref().map(path));
+                        set(entry, "frames", scale.frames.as_deref().map(paths));
+                        set(entry, "hotspot", scale.hotspot.map(core_point));
+                        if entry.is_empty() {
+                            scales.remove(key);
+                        }
+                    }
+                    Ok(())
+                },
+            )?;
+        }
+        Ok(())
+    }
+
     fn cursors(&mut self) -> Result<&mut dyn TableLike, Error> {
         let root = self.document.as_table_mut();
         if !root.contains_key("cursors") {
@@ -312,6 +413,48 @@ fn set(table: &mut dyn TableLike, key: &str, value: Option<Value>) {
             table.insert(key, Item::Value(value));
         }
     }
+}
+
+/// Updates the entries of the table `key` that differ between `before`
+/// and `after`, creating it as dotted keys when needed and removing it
+/// once empty.
+fn sync_entries<T: PartialEq>(
+    table: &mut dyn TableLike,
+    key: &str,
+    before: &IndexMap<String, T>,
+    after: &IndexMap<String, T>,
+    mut write: impl FnMut(&mut dyn TableLike, &str, Option<&T>) -> Result<(), Error>,
+) -> Result<(), Error> {
+    let Some(entries) = child(table, key, !after.is_empty())? else {
+        return Ok(());
+    };
+    let keys = before
+        .keys()
+        .chain(after.keys().filter(|k| !before.contains_key(*k)));
+    for entry in keys {
+        if before.get(entry) != after.get(entry) {
+            write(entries, entry, after.get(entry))?;
+        }
+    }
+    if entries.is_empty() {
+        table.remove(key);
+    }
+    Ok(())
+}
+
+fn roles_value(roles: &Roles) -> Value {
+    match roles {
+        Roles::One(role) => Value::from(role.as_str()),
+        Roles::Many(roles) => Value::Array(roles.iter().map(String::as_str).collect()),
+    }
+}
+
+fn core_point(hotspot: CoreHotspot) -> Value {
+    point(Hotspot::new(hotspot.x, hotspot.y))
+}
+
+fn paths(frames: &[PathBuf]) -> Value {
+    Value::Array(frames.iter().map(|frame| path(frame)).collect())
 }
 
 /// `[x, y]`, with whole numbers written without a decimal point.

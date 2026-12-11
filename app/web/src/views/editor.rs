@@ -5,9 +5,12 @@ use std::{path::PathBuf, rc::Rc, str::FromStr};
 
 use leptos::{prelude::*, task::spawn_local};
 use mkcursor::{
-    core::{Assignment, project::CursorDef},
+    core::{
+        Assignment,
+        project::{CursorDef, Hotspot as CorePoint, Roles, ScaleDef},
+    },
     cursor::{Cursor, Display, Hotspot},
-    render::{Artwork, Source, encode_png},
+    render::{Artwork, encode_png},
     target::Target,
 };
 use web_sys::MouseEvent;
@@ -45,6 +48,48 @@ fn number(value: f64) -> String {
 
 fn hotspot_text(hotspot: Hotspot) -> String {
     format!("{}, {}", number(hotspot.x), number(hotspot.y))
+}
+
+fn core_point(hotspot: Hotspot) -> CorePoint {
+    CorePoint {
+        x: hotspot.x,
+        y: hotspot.y,
+    }
+}
+
+fn edit_metadata(ctx: Ctx, edit: impl FnOnce(&mut mkcursor::project::Metadata)) {
+    ctx.change(move |project| {
+        edit(&mut project.metadata);
+        Ok(Vec::new())
+    });
+}
+
+/// Sets the hotspot of the image drawn for the scale `key`, or `None` to
+/// go back to the 1x hotspot times the scale.
+fn set_scale_hotspot(ctx: Ctx, cursor: &str, key: String, hotspot: Option<Hotspot>) {
+    ctx.edit_cursor(cursor, move |cursor| {
+        let entry = cursor.scales.entry(key.clone()).or_default();
+        entry.hotspot = hotspot.map(core_point);
+        if *entry == ScaleDef::default() {
+            cursor.scales.shift_remove(&key);
+        }
+    });
+}
+
+/// Sets the roles a cursor claims on `target`; none removes the claim.
+pub fn set_claims(cursor: &mut CursorDef, target: Target, mut roles: Vec<String>) {
+    let key = target.key().to_string();
+    match roles.len() {
+        0 => {
+            cursor.target.shift_remove(&key);
+        }
+        1 => {
+            cursor.target.insert(key, Roles::One(roles.remove(0)));
+        }
+        _ => {
+            cursor.target.insert(key, Roles::Many(roles));
+        }
+    }
 }
 
 #[component]
@@ -95,8 +140,8 @@ fn ProjectFields() -> impl IntoView {
             ctx.analysis.with(|analysis| {
                 analysis
                     .as_ref()
-                    .and_then(|analysis| analysis.project.as_ref())
-                    .map(|project| get(&project.metadata))
+                    .and_then(|analysis| analysis.metadata.as_ref())
+                    .map(get)
                     .unwrap_or_default()
             })
         }
@@ -106,15 +151,15 @@ fn ProjectFields() -> impl IntoView {
         <div class="fields">
             <label for="project-name">"Name"</label>
             <input id="project-name" class="input" prop:value=field(|m| m.name.clone())
-                on:change=move |ev| { let value = event_target_value(&ev); ctx.edit(|d| { d.set_name(&value); Ok(()) }) }/>
+                on:change=move |ev| { let value = event_target_value(&ev); edit_metadata(ctx, |m| m.name = value) }/>
             <label for="project-author">"Author"</label>
             <input id="project-author" class="input" prop:value=field(|m| m.author.clone())
-                on:change=move |ev| { let value = event_target_value(&ev); ctx.edit(|d| { d.set_author(&value); Ok(()) }) }/>
+                on:change=move |ev| { let value = event_target_value(&ev); edit_metadata(ctx, |m| m.author = value) }/>
             <label for="project-license">"Licence"</label>
             <input id="project-license" class="input" prop:value=field(|m| m.license.clone().unwrap_or_default())
                 on:change=move |ev| {
                     let value = event_target_value(&ev);
-                    ctx.edit(|d| { d.set_license(Some(value.as_str()).filter(|v| !v.is_empty())); Ok(()) })
+                    edit_metadata(ctx, |m| m.license = (!value.is_empty()).then_some(value))
                 }/>
         </div>
     }
@@ -135,7 +180,7 @@ fn list_rows(analysis: &Analysis) -> Vec<ListRow> {
         .definitions
         .iter()
         .map(|(name, definition)| {
-            let cursor = analysis.project.as_ref().and_then(|p| p.cursors.get(name));
+            let cursor = analysis.cursors.get(name);
             let filled = analysis.targets_of(name);
             ListRow {
                 name: name.clone(),
@@ -243,12 +288,18 @@ fn AddCursor(done: impl Fn() + Copy + Send + Sync + 'static) -> impl IntoView {
         let image_value = image.get_untracked();
         let finds_itself = image_value == format!("{name_value}.svg")
             || image_value == format!("{name_value}.png");
-        ctx.edit(|document| {
-            document.add_cursor(&name_value)?;
-            if !image_value.is_empty() && !finds_itself {
-                document.set_file(&name_value, Some(std::path::Path::new(&image_value)))?;
-            }
-            Ok(())
+        let added = name_value.clone();
+        ctx.change(move |project| {
+            let file =
+                (!image_value.is_empty() && !finds_itself).then(|| PathBuf::from(image_value));
+            project.add_cursor(
+                &added,
+                CursorDef {
+                    file,
+                    ..CursorDef::default()
+                },
+            )?;
+            Ok(Vec::new())
         });
         ctx.selected.set(Some(name_value));
         done();
@@ -356,8 +407,7 @@ fn shown(ctx: Ctx, canvas: CanvasState) -> Option<Shown> {
     let frame = canvas.frame.get();
     ctx.analysis.with(|analysis| {
         let analysis = analysis.as_ref()?;
-        let project = analysis.project.as_ref()?;
-        let cursor = project.cursors.get(&name)?;
+        let cursor = analysis.cursors.get(&name)?;
         let definition = analysis.definitions.get(&name);
 
         let (scale, display, hotspot) = match scale_index
@@ -369,10 +419,8 @@ fn shown(ctx: Ctx, canvas: CanvasState) -> Option<Shown> {
         };
         let paths = display.paths();
         let path = paths.get(frame.min(paths.len().saturating_sub(1)))?;
-        let (width, height) = Source::load(project.store.as_ref(), path)
-            .map(|source| source.size())
-            .unwrap_or((48.0, 48.0));
         let key = path_key(path);
+        let (width, height) = analysis.sizes.get(&key).copied().unwrap_or((48.0, 48.0));
         let bounds = analysis.artwork.get(&name).map(|artwork| {
             (
                 artwork.bounds.x,
@@ -429,12 +477,7 @@ fn Canvas() -> impl IntoView {
         }
         let duration = ctx.selected.with_untracked(|name| {
             ctx.analysis.with_untracked(|analysis| {
-                let cursor = analysis
-                    .as_ref()?
-                    .project
-                    .as_ref()?
-                    .cursors
-                    .get(name.as_ref()?)?;
+                let cursor = analysis.as_ref()?.cursors.get(name.as_ref()?)?;
                 match &cursor.display {
                     Display::Animated(frames) => {
                         frames.first().map(|frame| frame.duration_ms as u64)
@@ -487,10 +530,8 @@ fn Canvas() -> impl IntoView {
         let hotspot = Hotspot::new(snap(x), snap(y));
         let name = shown.cursor.clone();
         match shown.scale_key {
-            None => ctx.edit(|document| document.set_hotspot(&name, Some(hotspot))),
-            Some(key) => {
-                ctx.edit(|document| document.set_scale_hotspot(&name, &key, Some(hotspot)))
-            }
+            None => ctx.edit_cursor(&name, |cursor| cursor.hotspot = Some(core_point(hotspot))),
+            Some(key) => set_scale_hotspot(ctx, &name, key, Some(hotspot)),
         }
         canvas.picking.set(false);
     };
@@ -682,11 +723,7 @@ fn CursorInspector(name: String, analysis: Rc<Analysis>) -> impl IntoView {
     let Some(definition) = analysis.definitions.get(&name) else {
         return ().into_any();
     };
-    let cursor = analysis
-        .project
-        .as_ref()
-        .and_then(|project| project.cursors.get(&name))
-        .cloned();
+    let cursor = analysis.cursors.get(&name).cloned();
     let images = ctx
         .session
         .with_untracked(|session| session.as_ref().map(|s| s.images()))
@@ -728,23 +765,29 @@ fn CursorInspector(name: String, analysis: Rc<Analysis>) -> impl IntoView {
     let rename = move |ev| {
         let to = event_target_value(&ev).trim().to_string();
         let from = n.clone();
-        ctx.edit(|document| document.rename_cursor(&from, &to));
-        ctx.selected.set(Some(to));
+        let renamed = to.clone();
+        ctx.change(move |project| {
+            project.rename_cursor(&from, &renamed)?;
+            Ok(Vec::new())
+        });
+        if ctx
+            .analysis
+            .with_untracked(|a| a.as_ref().is_some_and(|a| a.cursors.contains_key(&to)))
+        {
+            ctx.selected.set(Some(to));
+        }
     };
     let n = name.clone();
     let set_assign = move |ev| {
         let value = event_target_value(&ev);
         let assignment = Assignment::from_str(&value).ok();
-        ctx.edit(|document| document.set_assign(&n, assignment));
+        ctx.edit_cursor(&n, |cursor| cursor.assign = assignment);
     };
     let n = name.clone();
     let set_file = move |ev| {
         let value = event_target_value(&ev);
-        ctx.edit(|document| {
-            document.set_file(
-                &n,
-                (!value.is_empty()).then_some(std::path::Path::new(&value)),
-            )
+        ctx.edit_cursor(&n, |cursor| {
+            cursor.file = (!value.is_empty()).then(|| PathBuf::from(value))
         });
     };
     let n = name.clone();
@@ -758,7 +801,7 @@ fn CursorInspector(name: String, analysis: Rc<Analysis>) -> impl IntoView {
         } else {
             hotspot.y = value
         }
-        ctx.edit(|document| document.set_hotspot(&n, Some(hotspot)));
+        ctx.edit_cursor(&n, |cursor| cursor.hotspot = Some(core_point(hotspot)));
     };
     let set_x = set_hotspot.clone();
     let set_y = set_hotspot;
@@ -766,28 +809,32 @@ fn CursorInspector(name: String, analysis: Rc<Analysis>) -> impl IntoView {
     let n = name.clone();
     let first = resolved.clone().unwrap_or_default();
     let make_animated = move |_| {
-        let frames = [PathBuf::from(&first)];
-        ctx.edit(|document| document.set_frames(&n, Some(&frames)));
+        let first = PathBuf::from(&first);
+        ctx.edit_cursor(&n, |cursor| {
+            cursor.file = None;
+            cursor.frames = Some(vec![first]);
+        });
     };
     let n = name.clone();
     let first_frame = frames.first().cloned().unwrap_or_default();
     let make_static = move |_| {
-        let first = first_frame.clone();
-        ctx.edit(|document| {
-            document.set_frames(&n, None)?;
-            document.set_file(&n, Some(std::path::Path::new(&first)))
+        let first = PathBuf::from(&first_frame);
+        ctx.edit_cursor(&n, |cursor| {
+            cursor.frames = None;
+            cursor.frame_duration = None;
+            cursor.file = Some(first);
         });
     };
     let n = name.clone();
     let set_duration = move |ev| {
         let value = event_target_value(&ev).trim().parse::<u32>().ok();
-        ctx.edit(|document| document.set_frame_duration(&n, value));
+        ctx.edit_cursor(&n, |cursor| cursor.frame_duration = value);
     };
     let n = name.clone();
     let all_frames = frames.clone();
     let set_frames = move |frames: Vec<String>| {
         let paths: Vec<PathBuf> = frames.iter().map(PathBuf::from).collect();
-        ctx.edit(|document| document.set_frames(&n, Some(&paths)));
+        ctx.edit_cursor(&n, |cursor| cursor.frames = Some(paths));
     };
     let n = name.clone();
     let remove = move |_| {
@@ -798,7 +845,10 @@ fn CursorInspector(name: String, analysis: Rc<Analysis>) -> impl IntoView {
             .unwrap_or(false)
         {
             let n = n.clone();
-            ctx.edit(|document| document.remove_cursor(&n));
+            ctx.change(move |project| {
+                project.remove_cursor(&n);
+                Ok(Vec::new())
+            });
         }
     };
 
@@ -993,12 +1043,12 @@ fn CursorInspector(name: String, analysis: Rc<Analysis>) -> impl IntoView {
                             let set = move |ev| {
                                 let parts: Vec<f64> = event_target_value(&ev).split(',').filter_map(|p| p.trim().parse().ok()).collect();
                                 if let [x, y] = parts[..] {
-                                    ctx.edit(|document| document.set_scale_hotspot(&n, &k, Some(Hotspot::new(x, y))));
+                                    set_scale_hotspot(ctx, &n, k.clone(), Some(Hotspot::new(x, y)));
                                 }
                             };
                             let n = name.clone();
                             let k = key.clone();
-                            let reset = move |_| ctx.edit(|document| document.set_scale_hotspot(&n, &k, None));
+                            let reset = move |_| set_scale_hotspot(ctx, &n, k.clone(), None);
                             view! {
                                 <tr>
                                     <td class="mono">{format!("{key}×")}</td>
@@ -1023,8 +1073,7 @@ fn CursorInspector(name: String, analysis: Rc<Analysis>) -> impl IntoView {
                     if role.is_empty() { return; }
                     let mut roles: Vec<String> = current.clone();
                     if !roles.contains(&role) { roles.push(role); }
-                    let refs: Vec<&str> = roles.iter().map(String::as_str).collect();
-                    ctx.edit(|document| document.set_claims(&n, target, &refs));
+                    ctx.edit_cursor(&n, |cursor| set_claims(cursor, target, roles));
                 };
                 view! {
                     <div class="claim-row">
@@ -1036,8 +1085,8 @@ fn CursorInspector(name: String, analysis: Rc<Analysis>) -> impl IntoView {
                                 view! {
                                     <span class="chip mono">{role.clone()}
                                         <button class="chip-remove" aria-label=format!("Stop claiming {role}") on:click=move |_| {
-                                            let refs: Vec<&str> = remaining.iter().map(String::as_str).collect();
-                                            ctx.edit(|document| document.set_claims(&n, target, &refs));
+                                            let remaining = remaining.clone();
+                                            ctx.edit_cursor(&n, |cursor| set_claims(cursor, target, remaining));
                                         }>"×"</button>
                                     </span>
                                 }
@@ -1134,17 +1183,11 @@ fn BottomPanel() -> impl IntoView {
 #[component]
 fn TomlEditor() -> impl IntoView {
     let ctx = expect_context::<Ctx>();
-    let draft = RwSignal::new(
-        ctx.session
-            .with_untracked(|session| session.as_ref().map(|s| s.text.clone()))
-            .unwrap_or_default(),
-    );
+    let text = move || ctx.analysis.with(|a| a.as_ref().map(|a| a.text.clone()));
+    let draft = RwSignal::new(untrack(text).unwrap_or_default());
     // Follow edits made elsewhere.
     Effect::new(move |_| {
-        if let Some(text) = ctx
-            .session
-            .with(|session| session.as_ref().map(|s| s.text.clone()))
-        {
+        if let Some(text) = text() {
             draft.set(text);
         }
     });

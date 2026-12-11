@@ -1,10 +1,10 @@
 //! The Build view: which targets to build and where, the build itself, and
 //! what it wrote.
 
-use std::{path::Path, sync::Arc};
+use std::{path::PathBuf, sync::Arc};
 
 use leptos::{prelude::*, task::spawn_local};
-use mkcursor::{export::Build, io::MemoryStore, project::PROJECT_FILE, target::Target};
+use mkcursor::{core::project::BuildDef, io::MemoryStore, project::PROJECT_FILE, target::Target};
 
 use crate::{
     files, host,
@@ -43,16 +43,22 @@ fn is_text(path: &str) -> bool {
 
 /// Runs every target the project builds.
 fn build_all(ctx: Ctx) -> Result<Vec<Built>, String> {
-    let analysis = ctx.analysis.get_untracked().ok_or("No project is open")?;
-    let project = analysis
-        .project
-        .as_ref()
-        .ok_or("Fix the project's errors first")?;
-    if analysis.errors() > 0 {
+    let errors = ctx
+        .analysis
+        .with_untracked(|a| a.as_ref().map_or(0, |a| a.errors()));
+    if errors > 0 {
         return Err("Fix the project's errors first: see Problems in the Cursors view".into());
     }
-    let build = Build::new(project).map_err(|error| describe(&error))?;
-    Ok(project
+    ctx.live
+        .with_value(|live| live.as_ref().map(build_with))
+        .ok_or("No project is open")?
+}
+
+/// Exports each target from the art the live project already holds.
+fn build_with(live: &crate::model::Live) -> Result<Vec<Built>, String> {
+    let build = live.build()?;
+    Ok(build
+        .project
         .build
         .targets
         .iter()
@@ -84,6 +90,16 @@ fn build_all(ctx: Ctx) -> Result<Vec<Built>, String> {
             }
         })
         .collect())
+}
+
+/// Changes the `[build]` table.
+fn set_build(ctx: Ctx, edit: impl FnOnce(&mut BuildDef)) {
+    ctx.change(move |project| {
+        let mut build = project.build_definition().clone();
+        edit(&mut build);
+        project.set_build(build)?;
+        Ok(Vec::new())
+    });
 }
 
 /// The CSS the web target wrote, with its images as object URLs, and the
@@ -123,8 +139,8 @@ pub fn BuildView() -> impl IntoView {
             .with(|analysis| {
                 analysis
                     .as_ref()
-                    .and_then(|analysis| analysis.project.as_ref())
-                    .map(|project| project.build.targets.clone())
+                    .and_then(|analysis| analysis.settings.as_ref())
+                    .map(|settings| settings.targets.clone())
             })
             .unwrap_or_default()
     };
@@ -158,12 +174,13 @@ pub fn BuildView() -> impl IntoView {
             return ctx.fail("Build at least one target");
         }
         let all = targets.len() == Target::ALL.len() && !explicit_targets();
-        ctx.edit(|document| document.set_build_targets((!all).then_some(targets.as_slice())));
+        let keys = (!all).then(|| targets.iter().map(|t| t.key().to_string()).collect());
+        set_build(ctx, move |build| build.targets = keys);
     };
     let set_output = move |ev| {
         let value = event_target_value(&ev).trim().to_string();
-        ctx.edit(|document| {
-            document.set_build_output((!value.is_empty()).then_some(Path::new(&value)))
+        set_build(ctx, move |build| {
+            build.output = (!value.is_empty()).then(|| PathBuf::from(value));
         });
     };
 
@@ -196,8 +213,8 @@ pub fn BuildView() -> impl IntoView {
                     .analysis
                     .with_untracked(|a| {
                         a.as_ref()
-                            .and_then(|a| a.project.as_ref())
-                            .map(|p| p.build.output.clone())
+                            .and_then(|a| a.settings.as_ref())
+                            .map(|settings| settings.output.clone())
                     })
                     .unwrap_or_default();
                 if output.is_absolute() {
@@ -273,8 +290,8 @@ pub fn BuildView() -> impl IntoView {
             .analysis
             .with_untracked(|a| {
                 a.as_ref()
-                    .and_then(|a| a.project.as_ref())
-                    .map(|p| p.build.output.clone())
+                    .and_then(|a| a.settings.as_ref())
+                    .map(|settings| settings.output.clone())
             })
             .unwrap_or_default();
         if let Some(folder) = folder {

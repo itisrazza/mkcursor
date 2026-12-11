@@ -71,7 +71,7 @@ impl ProjectFile {
     }
 }
 
-#[derive(Debug, Default, Serialize, Deserialize)]
+#[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "kebab-case")]
 pub struct CursorDef {
     /// Defaults to the assignment matching the cursor's name.
@@ -99,7 +99,7 @@ pub struct CursorDef {
 }
 
 /// One scale's image, overriding what naming convention would find.
-#[derive(Debug, Default, Serialize, Deserialize)]
+#[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "kebab-case")]
 pub struct ScaleDef {
     #[serde(skip_serializing_if = "Option::is_none")]

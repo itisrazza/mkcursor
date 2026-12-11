@@ -6,7 +6,7 @@ use mkcursor_core::Slot;
 use crate::{
     io::ProjectStore,
     project::Project,
-    render::Artwork,
+    render::{Artwork, Images},
     roles::{self, Fill},
     target::Target,
 };
@@ -93,13 +93,18 @@ pub struct Build<'a> {
 
 impl<'a> Build<'a> {
     pub fn new(project: &'a Project) -> Result<Self, Error> {
-        roles::validate(project)?;
+        Self::with_images(project, &mut Images::new())
+    }
 
-        let artwork: IndexMap<String, Artwork> = project
+    /// [`new`](Build::new), decoding only images `images` doesn't already
+    /// hold, and keeping the ones it decodes there for next time.
+    pub fn with_images(project: &'a Project, images: &mut Images) -> Result<Self, Error> {
+        roles::validate(project)?;
+        let artwork = project
             .cursors
             .iter()
             .map(|(name, cursor)| {
-                Artwork::load(project.store.as_ref(), cursor)
+                Artwork::load_with(project.store.as_ref(), cursor, images)
                     .map(|artwork| (name.clone(), artwork))
                     .map_err(|source| Error::Render {
                         cursor: name.clone(),
@@ -107,10 +112,23 @@ impl<'a> Build<'a> {
                     })
             })
             .collect::<Result<_, _>>()?;
+        Self::from_artwork(project, artwork)
+    }
+
+    /// A build from artwork already loaded, one for each of the project's
+    /// cursors, as an app keeps it while a project changes.
+    pub fn from_artwork(
+        project: &'a Project,
+        artwork: IndexMap<String, Artwork>,
+    ) -> Result<Self, Error> {
+        roles::validate(project)?;
 
         // The largest cursor fills the output; the rest keep their size
         // relative to it.
-        let extent = artwork.values().map(Artwork::extent).fold(0.0, f64::max);
+        let extent = artwork
+            .values()
+            .map(Artwork::own_extent)
+            .fold(0.0, f64::max);
         let artwork = artwork
             .into_iter()
             .map(|(name, artwork)| (name, artwork.with_extent(extent)))

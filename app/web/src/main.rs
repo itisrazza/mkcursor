@@ -6,6 +6,7 @@
 mod app;
 mod files;
 mod host;
+mod model;
 mod state;
 mod views;
 

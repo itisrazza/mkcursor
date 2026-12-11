@@ -1,24 +1,19 @@
-//! The open project, what mkcursor makes of it, and the actions that change
-//! it.
+//! The app's state: the open session, its live project, and the actions
+//! that change them.
 
-use std::{path::Path, rc::Rc};
+use std::rc::Rc;
 
-use indexmap::IndexMap;
 use leptos::prelude::*;
 use mkcursor::{
-    core::project::{BuildDef, CursorDef, ProjectFile},
-    edit::{self, Document},
-    export::{Build, Warning},
-    io::{MemoryStore, ProjectStore},
-    project::{PROJECT_FILE, Project},
-    render::Artwork,
-    roles::{self, Row},
-    target::Target,
+    core::project::ProjectFile,
+    project::{self, PROJECT_FILE, Project},
 };
 
+pub use crate::model::{Analysis, Problem, describe};
 use crate::{
     files,
     host::{self, Files, Folder},
+    model::Live,
 };
 
 /// Where a project came from, which decides how it's saved.
@@ -31,7 +26,7 @@ pub enum Origin {
     Copy,
 }
 
-/// The open project.
+/// Where the open project lives.
 #[derive(Clone, Debug)]
 pub struct Session {
     pub origin: Origin,
@@ -39,12 +34,8 @@ pub struct Session {
     pub title: String,
     /// The project's files, `mkcursor.toml` aside.
     pub files: Rc<Files>,
-    /// `mkcursor.toml` as edited.
-    pub text: String,
-    /// `mkcursor.toml` as last saved or read.
-    pub saved: String,
-    pub undo: Vec<String>,
-    pub redo: Vec<String>,
+    /// `mkcursor.toml` as read, until the project opens.
+    text: String,
 }
 
 impl Session {
@@ -57,15 +48,8 @@ impl Session {
             origin,
             title,
             files: Rc::new(files),
-            saved: text.clone(),
             text,
-            undo: Vec::new(),
-            redo: Vec::new(),
         })
-    }
-
-    pub fn is_dirty(&self) -> bool {
-        self.text != self.saved
     }
 
     pub fn folder(&self) -> Option<&Folder> {
@@ -93,166 +77,6 @@ impl Session {
     }
 }
 
-/// Something wrong with the project, for the problems panel.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Problem {
-    pub error: bool,
-    /// The cursor it's about, to select when clicked.
-    pub cursor: Option<String>,
-    pub target: Option<Target>,
-    pub message: String,
-}
-
-/// What mkcursor makes of the project as it stands.
-pub struct Analysis {
-    /// Cursor definitions as written, for showing what's set and what's
-    /// defaulted.
-    pub definitions: IndexMap<String, CursorDef>,
-    pub build: BuildDef,
-    pub project: Option<Project>,
-    /// Each cursor's art, once every image loads.
-    pub artwork: IndexMap<String, Artwork>,
-    pub problems: Vec<Problem>,
-    pub plans: Vec<(Target, Vec<Row>)>,
-}
-
-impl Analysis {
-    pub fn new(files: &Files, text: &str) -> Self {
-        let mut analysis = Self {
-            definitions: IndexMap::new(),
-            build: BuildDef::default(),
-            project: None,
-            artwork: IndexMap::new(),
-            problems: Vec::new(),
-            plans: Vec::new(),
-        };
-
-        match ProjectFile::try_from(text.as_bytes()) {
-            Ok(file) => {
-                analysis.definitions = file.cursors;
-                analysis.build = file.build.unwrap_or_default();
-            }
-            Err(error) => {
-                analysis.error(None, describe(&error));
-                return analysis;
-            }
-        }
-
-        let mut store = MemoryStore::new();
-        for (path, data) in files {
-            let _ = store.put(Path::new(path), data);
-        }
-        let _ = store.put(Path::new(PROJECT_FILE), text.as_bytes());
-
-        let project = match Project::open_with(store) {
-            Ok(project) => project,
-            Err(error) => {
-                let cursor = cursor_named(&error.to_string(), &analysis.definitions);
-                analysis.error(cursor, describe(&error));
-                return analysis;
-            }
-        };
-
-        analysis.plans = Target::ALL
-            .iter()
-            .map(|&target| (target, roles::plan(&project, target)))
-            .collect();
-
-        match Build::new(&project) {
-            Ok(build) => {
-                for &target in &project.build.targets {
-                    for warning in build.warnings(target) {
-                        analysis.problems.push(Problem {
-                            error: false,
-                            cursor: Some(warning_cursor(&warning).to_string()),
-                            target: Some(target),
-                            message: warning.to_string(),
-                        });
-                    }
-                }
-                analysis.artwork = build.artwork;
-            }
-            Err(error) => {
-                let cursor = cursor_named(&describe(&error), &analysis.definitions);
-                analysis.error(cursor, describe(&error));
-            }
-        }
-
-        analysis.project = Some(project);
-        analysis
-    }
-
-    fn error(&mut self, cursor: Option<String>, message: String) {
-        self.problems.push(Problem {
-            error: true,
-            cursor,
-            target: None,
-            message,
-        });
-    }
-
-    pub fn errors(&self) -> usize {
-        self.problems.iter().filter(|problem| problem.error).count()
-    }
-
-    /// The targets each cursor fills a role on.
-    pub fn targets_of(&self, cursor: &str) -> Vec<Target> {
-        self.plans
-            .iter()
-            .filter(|(_, rows)| {
-                rows.iter()
-                    .any(|row| row.fill.as_ref().is_some_and(|(name, _)| name == cursor))
-            })
-            .map(|(target, _)| *target)
-            .collect()
-    }
-
-    pub fn plan(&self, target: Target) -> &[Row] {
-        self.plans
-            .iter()
-            .find(|(candidate, _)| *candidate == target)
-            .map(|(_, rows)| rows.as_slice())
-            .unwrap_or_default()
-    }
-
-    /// The shared size every cursor is padded to at 1x.
-    pub fn base_size(&self) -> Option<u32> {
-        self.artwork.values().next().map(Artwork::base_size)
-    }
-}
-
-/// An error with its causes, as one line.
-pub fn describe(error: &dyn std::error::Error) -> String {
-    let mut message = error.to_string();
-    let mut source = error.source();
-    while let Some(cause) = source {
-        message.push_str(": ");
-        message.push_str(&cause.to_string());
-        source = cause.source();
-    }
-    message
-}
-
-fn warning_cursor(warning: &Warning) -> &str {
-    match warning {
-        Warning::Unassigned { cursor }
-        | Warning::Unsupported { cursor, .. }
-        | Warning::Shadowed { cursor, .. }
-        | Warning::StaticOnly { cursor }
-        | Warning::UniformDuration { cursor, .. } => cursor,
-    }
-}
-
-/// The first cursor an error message names in backticks.
-fn cursor_named(message: &str, definitions: &IndexMap<String, CursorDef>) -> Option<String> {
-    message
-        .split('`')
-        .skip(1)
-        .step_by(2)
-        .find(|name| definitions.contains_key(*name))
-        .map(str::to_string)
-}
-
 /// The app's views of an open project.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum View {
@@ -265,6 +89,9 @@ pub enum View {
 #[derive(Clone, Copy)]
 pub struct Ctx {
     pub session: RwSignal<Option<Session>, LocalStorage>,
+    /// The project, kept live; read it through `analysis`, which follows
+    /// every change.
+    pub live: StoredValue<Option<Live>, LocalStorage>,
     pub analysis: RwSignal<Option<Rc<Analysis>>, LocalStorage>,
     pub view: RwSignal<View>,
     pub selected: RwSignal<Option<String>>,
@@ -277,6 +104,7 @@ impl Ctx {
     pub fn new() -> Self {
         Self {
             session: RwSignal::new_local(None),
+            live: StoredValue::new_local(None),
             analysis: RwSignal::new_local(None),
             view: RwSignal::new(View::Cursors),
             selected: RwSignal::new(None),
@@ -296,10 +124,8 @@ impl Ctx {
     /// Opens a project, replacing any open one.
     pub fn open(&self, session: Session) {
         files::forget_file_urls();
-        let analysis = Analysis::new(&session.files, &session.text);
-        self.selected
-            .set(analysis.definitions.keys().next().cloned());
-        if let (Some(folder), Some(project)) = (session.folder(), &analysis.project) {
+        let live = Live::open(session.files.clone(), session.text.clone());
+        if let (Some(folder), Some(project)) = (session.folder(), live.project()) {
             let folder = folder.clone();
             let name = project.metadata.name.clone();
             let author = project.metadata.author.clone();
@@ -308,8 +134,13 @@ impl Ctx {
                 host::remember_project(&folder, &name, &author, cursors).await;
             });
         }
-        self.analysis.set(Some(Rc::new(analysis)));
+        self.live.set_value(Some(live));
         self.session.set(Some(session));
+        self.refresh();
+        self.selected.set(self.analysis.with_untracked(|a| {
+            a.as_ref()
+                .and_then(|a| a.definitions.keys().next().cloned())
+        }));
         self.view.set(View::Cursors);
         self.notice.set(None);
     }
@@ -317,99 +148,100 @@ impl Ctx {
     pub fn close(&self) {
         files::forget_file_urls();
         self.session.set(None);
+        self.live.set_value(None);
         self.analysis.set(None);
         self.selected.set(None);
     }
 
-    fn analyse(&self) {
-        let analysis = self.session.with_untracked(|session| {
-            session
-                .as_ref()
-                .map(|session| Analysis::new(&session.files, &session.text))
-        });
+    /// Publishes the project as it stands to the views.
+    fn refresh(&self) {
+        let analysis = self
+            .live
+            .try_update_value(|live| live.as_mut().map(Live::analyse))
+            .flatten();
         self.analysis.set(analysis.map(Rc::new));
     }
 
-    /// Replaces the project file's text, as one step to undo.
-    pub fn set_text(&self, text: String) {
-        let mut changed = false;
-        self.session.update(|session| {
-            if let Some(session) = session
-                && session.text != text
-            {
-                let old = std::mem::replace(&mut session.text, text);
-                session.undo.push(old);
-                session.redo.clear();
-                changed = true;
+    /// Changes the live project as one step to undo; see [`Live::change`].
+    pub fn change(&self, change: impl FnOnce(&mut Project) -> Result<Vec<String>, project::Error>) {
+        let result = self
+            .live
+            .try_update_value(|live| live.as_mut().map(|live| live.change(change)));
+        match result.flatten() {
+            Some(Ok(())) => self.refresh(),
+            Some(Err(error)) => {
+                self.fail(error);
+                self.refresh();
             }
-        });
-        if changed {
-            self.analyse();
+            None => {}
         }
     }
 
-    /// Changes the project file through [`Document`], keeping its comments
-    /// and order.
-    pub fn edit(&self, change: impl FnOnce(&mut Document) -> Result<(), edit::Error>) {
-        let Some(text) = self
-            .session
-            .with_untracked(|session| session.as_ref().map(|session| session.text.clone()))
-        else {
-            return;
-        };
-        let result = text
-            .parse::<Document>()
-            .and_then(|mut document| change(&mut document).map(|()| document.to_string()));
-        match result {
-            Ok(text) => self.set_text(text),
-            Err(error) => self.fail(error.to_string()),
-        }
+    /// Changes one cursor's settings.
+    pub fn edit_cursor(
+        &self,
+        name: &str,
+        edit: impl FnOnce(&mut mkcursor::core::project::CursorDef),
+    ) {
+        let name = name.to_string();
+        self.change(move |project| {
+            project.edit_cursor(&name, edit)?;
+            Ok(vec![name])
+        });
+    }
+
+    /// Replaces the project file's text, as typed.
+    pub fn set_text(&self, text: String) {
+        self.live.update_value(|live| {
+            if let Some(live) = live {
+                live.set_text(text);
+            }
+        });
+        self.refresh();
     }
 
     pub fn undo(&self) {
-        self.step(|session| {
-            let text = session.undo.pop()?;
-            let current = std::mem::replace(&mut session.text, text);
-            session.redo.push(current);
-            Some(())
-        });
+        if self.step(Live::undo) {
+            self.refresh();
+        }
     }
 
     pub fn redo(&self) {
-        self.step(|session| {
-            let text = session.redo.pop()?;
-            let current = std::mem::replace(&mut session.text, text);
-            session.undo.push(current);
-            Some(())
-        });
+        if self.step(Live::redo) {
+            self.refresh();
+        }
     }
 
-    fn step(&self, change: impl FnOnce(&mut Session) -> Option<()>) {
-        let mut changed = false;
-        self.session.update(|session| {
-            changed = session.as_mut().and_then(change).is_some();
-        });
-        if changed {
-            self.analyse();
-        }
+    fn step(&self, step: fn(&mut Live) -> bool) -> bool {
+        self.live
+            .try_update_value(|live| live.as_mut().is_some_and(step))
+            .unwrap_or(false)
     }
 
     /// Writes the project file into its folder, or downloads the project
     /// as a zip when it has none.
     pub fn save(&self) {
-        let Some(session) = self.session.get_untracked() else {
+        let (Some(session), Some(text)) = (
+            self.session.get_untracked(),
+            self.analysis
+                .with_untracked(|a| a.as_ref().map(|a| a.text.clone())),
+        ) else {
             return;
         };
         let ctx = *self;
+        let saved = move |text: String| {
+            ctx.live.update_value(|live| {
+                if let Some(live) = live {
+                    live.saved(text);
+                }
+            });
+            ctx.refresh();
+        };
         match session.origin.clone() {
             Origin::Folder(folder) => leptos::task::spawn_local(async move {
-                match host::write_file(&folder, PROJECT_FILE, session.text.as_bytes()).await {
+                match host::write_file(&folder, PROJECT_FILE, text.as_bytes()).await {
                     Ok(()) => {
-                        ctx.session.update(|current| {
-                            if let Some(current) = current {
-                                current.saved = session.text.clone();
-                            }
-                        });
+                        saved(text);
                         ctx.say(format!("Saved {PROJECT_FILE}"));
                     }
                     Err(error) => ctx.fail(error),
@@ -421,22 +253,19 @@ impl Ctx {
                         .files
                         .iter()
                         .map(|(path, data)| (path.as_str(), data.as_slice()))
-                        .chain([(PROJECT_FILE, session.text.as_bytes())]),
+                        .chain([(PROJECT_FILE, text.as_bytes())]),
                 );
                 host::download(&format!("{}.zip", session.title), &zip, "application/zip");
-                self.session.update(|current| {
-                    if let Some(current) = current {
-                        current.saved = session.text.clone();
-                    }
-                });
+                saved(text);
                 self.say("Downloaded the project as a zip");
             }
         }
     }
 
     /// Reads the project's folder again, picking up art changed in other
-    /// apps. A project file changed on disk replaces this one only if this
-    /// one has no unsaved changes.
+    /// apps; only images whose bytes changed are decoded again. A project
+    /// file changed on disk replaces this one only if this one has no
+    /// unsaved changes.
     pub fn reload(&self, quiet: bool) {
         let Some(session) = self.session.get_untracked() else {
             return;
@@ -457,36 +286,47 @@ impl Ctx {
             let disk = files
                 .remove(PROJECT_FILE)
                 .and_then(|text| String::from_utf8(text).ok());
+            let (saved, dirty) = ctx
+                .live
+                .with_value(|live| {
+                    live.as_ref().map(|live| {
+                        (
+                            live.saved_text().to_string(),
+                            live.text() != live.saved_text(),
+                        )
+                    })
+                })
+                .unwrap_or_default();
+            let disk = disk.filter(|disk| *disk != saved);
+            if disk.is_some() && dirty {
+                ctx.fail(format!(
+                    "{PROJECT_FILE} changed on disk; saving will overwrite it"
+                ));
+            }
+            let disk = disk.filter(|_| !dirty);
 
             let changed = *session.files != files;
-            let mut text_changed = false;
+            if !changed && disk.is_none() {
+                if !quiet {
+                    ctx.say("Nothing changed on disk");
+                }
+                return;
+            }
+            let files = Rc::new(files);
             ctx.session.update(|current| {
-                let Some(current) = current else { return };
-                current.files = Rc::new(files);
-                if let Some(disk) = disk
-                    && disk != current.saved
-                {
-                    if current.is_dirty() {
-                        ctx.fail(format!(
-                            "{PROJECT_FILE} changed on disk; saving will overwrite it"
-                        ));
-                    } else {
-                        current
-                            .undo
-                            .push(std::mem::replace(&mut current.text, disk.clone()));
-                        current.saved = disk;
-                        text_changed = true;
-                    }
+                if let Some(current) = current {
+                    current.files = files.clone();
                 }
             });
-            if changed || text_changed {
-                files::forget_file_urls();
-                ctx.analyse();
-                if !quiet {
-                    ctx.say("Reloaded the project's files");
+            ctx.live.update_value(|live| {
+                if let Some(live) = live {
+                    live.replace_files(files, disk);
                 }
-            } else if !quiet {
-                ctx.say("Nothing changed on disk");
+            });
+            files::forget_file_urls();
+            ctx.refresh();
+            if !quiet {
+                ctx.say("Reloaded the project's files");
             }
         });
     }
@@ -538,49 +378,5 @@ pub async fn open_folder(ctx: Ctx, folder: Folder) {
             Err(error) => ctx.fail(error),
         },
         Err(error) => ctx.fail(error),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn analyse(mut files: Files) -> Analysis {
-        let text = String::from_utf8(files.remove(PROJECT_FILE).unwrap()).unwrap();
-        Analysis::new(&files, &text)
-    }
-
-    #[test]
-    fn the_example_has_warnings_but_no_errors() {
-        let analysis = analyse(files::example());
-        assert_eq!(analysis.errors(), 0, "{:?}", analysis.problems);
-        assert!(!analysis.problems.is_empty(), "Windows skips some cursors");
-        assert_eq!(analysis.artwork.len(), analysis.definitions.len());
-        assert!(analysis.targets_of("default").contains(&Target::Windows));
-        assert!(!analysis.targets_of("alias").contains(&Target::Windows));
-    }
-
-    #[test]
-    fn problems_name_the_cursor_they_are_about() {
-        let mut files = files::example();
-        let text = String::from_utf8(files[PROJECT_FILE].clone()).unwrap();
-        files.insert(
-            PROJECT_FILE.into(),
-            format!("{text}\n[cursors.ghost]\nfile = \"ghost.svg\"\n").into_bytes(),
-        );
-        let analysis = analyse(files);
-        let error = analysis
-            .problems
-            .iter()
-            .find(|p| p.error)
-            .expect("an error");
-        assert_eq!(error.cursor.as_deref(), Some("ghost"), "{}", error.message);
-    }
-
-    #[test]
-    fn broken_toml_is_one_error() {
-        let analysis = Analysis::new(&Files::new(), "name = ");
-        assert_eq!(analysis.errors(), 1);
-        assert!(analysis.project.is_none());
     }
 }
