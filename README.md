@@ -30,7 +30,7 @@ mkcursor --project path/to/project init --author "Your Name"
 mkcursor --project path/to/project build
 ```
 
-`--project` defaults to the current folder. `mkcursor map` shows which cursor each target will use for each role. `build` writes one folder per target into `<project>/output`, named after the target. Pass `--output` to write elsewhere, and `--target` to build only some targets.
+`--project` defaults to the current folder. `mkcursor map` shows which cursor each target will use for each role. `build` writes one folder per target into `<project>/output`, named after the target. The project's [`[build]` table](#build-settings) can change both; `--output` and `--target` override it for one run.
 
 The [`example`](example) folder is a small project to try it on.
 
@@ -88,6 +88,11 @@ assign = "progress"
 hotspot = [23, 23]
 frames = ["busy-1.svg", "busy-2.svg", "busy-3.svg"]
 frame-duration = 80       # milliseconds
+
+# Optional: what `mkcursor build` builds, and where.
+[build]
+targets = ["windows", "xcursor"]
+output = "dist"
 ```
 
 Each cursor accepts:
@@ -101,6 +106,17 @@ Each cursor accepts:
 | `frame-duration` | How long each frame shows, in milliseconds. Defaults to 100. |
 | `target.<target>` | Roles on one target this cursor claims, as a name or a list. Targets with their own roles are `windows`, `macursor` and `xcursor`. |
 | `scales."<scale>"` | An image drawn for another scale: `file` or `frames`, and `hotspot` in that image's pixels. See below. |
+
+### Build settings
+
+The `[build]` table keeps build settings with the project, so the command line, the apps and CI build the same thing:
+
+| Key | Meaning |
+| --- | --- |
+| `targets` | Keys of the targets to build: `windows`, `macursor`, `xcursor` and `web`. Defaults to every target. |
+| `output` | The folder to write the packs into, relative to the project. Defaults to `output`. |
+
+`mkcursor build --target` and `--output` override them for one run.
 
 ### Images drawn for other scales
 

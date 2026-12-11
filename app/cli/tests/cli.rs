@@ -218,6 +218,49 @@ fn build_defaults_to_every_target_in_the_project() {
     assert_eq!(folders, ["macursor", "web", "windows", "xcursor"]);
 }
 
+/// The folders a build wrote into `output`.
+fn built_targets(output: &Path) -> Vec<String> {
+    let mut folders: Vec<String> = fs::read_dir(output)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    folders.sort();
+    folders
+}
+
+#[test]
+fn build_follows_the_build_table_unless_overridden() {
+    let project = small_project("build-table");
+    let manifest = project.join("mkcursor.toml");
+    let text = fs::read_to_string(&manifest).unwrap();
+    fs::write(
+        &manifest,
+        format!("{text}\n[build]\ntargets = [\"xcursor\", \"web\"]\noutput = \"dist\"\n"),
+    )
+    .unwrap();
+
+    let output = mkcursor(&["--project", path(&project), "build"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert_eq!(built_targets(&project.join("dist")), ["web", "xcursor"]);
+    assert!(
+        !project.join("output").exists(),
+        "build.output is respected"
+    );
+
+    let elsewhere = scratch("build-table-override");
+    let output = mkcursor(&[
+        "--project",
+        path(&project),
+        "build",
+        "--target",
+        "windows",
+        "--output",
+        path(&elsewhere),
+    ]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert_eq!(built_targets(&elsewhere), ["windows"]);
+}
+
 #[test]
 fn import_turns_a_built_theme_back_into_a_project() {
     let project = small_project("import-source");

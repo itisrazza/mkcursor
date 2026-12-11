@@ -35,3 +35,7 @@ hotspot = [23, 23]
 
 [cursors.cell]
 hotspot = [23, 23]
+
+[build]
+targets = ["windows", "macursor", "xcursor", "web"]
+output = "output"

@@ -6,15 +6,19 @@ use std::{
 use indexmap::IndexMap;
 use mkcursor_core::{
     Assignment,
-    project::{CursorDef, ProjectFile, ScaleDef},
+    project::{BuildDef, CursorDef, ProjectFile, ScaleDef},
 };
 
 use crate::{
     cursor::{AnimatedFrameRef, Cursor, Display, FrameRef, Hotspot, ScaledDisplay},
     io::{DirectoryStore, ProjectStore},
+    target::{Target, UnknownTarget},
 };
 
 pub const PROJECT_FILE: &str = "mkcursor.toml";
+/// Where packs are written, relative to the project, unless the project or
+/// the frontend says otherwise.
+pub const DEFAULT_OUTPUT: &str = "output";
 pub const DEFAULT_FRAME_DURATION_MS: u32 = 100;
 const DEFAULT_EXTENSIONS: &[&str] = &["svg", "png"];
 
@@ -22,6 +26,7 @@ const DEFAULT_EXTENSIONS: &[&str] = &["svg", "png"];
 pub struct Project {
     pub store: Box<dyn ProjectStore>,
     pub metadata: Metadata,
+    pub build: BuildSettings,
     pub cursors: IndexMap<String, Cursor>,
 }
 
@@ -42,6 +47,7 @@ impl Project {
             .and_then(|file| ProjectFile::try_from(file.as_slice()).map_err(Into::into))?;
 
         let metadata = Metadata::from(&project_file);
+        let build = BuildSettings::try_from(project_file.build.unwrap_or_default())?;
 
         let cursors = project_file
             .cursors
@@ -55,6 +61,7 @@ impl Project {
         Ok(Project {
             store,
             metadata,
+            build,
             cursors,
         })
     }
@@ -348,8 +355,57 @@ pub enum Error {
     #[error("cursor `{cursor}`: no image found (tried {tried:?}); set `file` or `frames`")]
     ImageNotFound { cursor: String, tried: Vec<PathBuf> },
 
+    #[error("`build.targets`: {0}")]
+    UnknownBuildTarget(#[from] UnknownTarget),
+
+    #[error("`build.targets` is empty; leave it out to build every target")]
+    NoBuildTargets,
+
     #[error(transparent)]
     Io(#[from] std::io::Error),
+}
+
+/// The project's `[build]` table, with its defaults filled in.
+#[derive(Debug, Clone, PartialEq)]
+pub struct BuildSettings {
+    /// The targets to build, in [`Target::ALL`] order, without repeats.
+    pub targets: Vec<Target>,
+    /// Where to write the packs, relative to the project unless absolute.
+    pub output: PathBuf,
+}
+
+impl Default for BuildSettings {
+    fn default() -> Self {
+        Self {
+            targets: Target::ALL.to_vec(),
+            output: PathBuf::from(DEFAULT_OUTPUT),
+        }
+    }
+}
+
+impl TryFrom<BuildDef> for BuildSettings {
+    type Error = Error;
+
+    fn try_from(BuildDef { targets, output }: BuildDef) -> Result<Self, Self::Error> {
+        let targets = match targets {
+            None => Target::ALL.to_vec(),
+            Some(keys) if keys.is_empty() => return Err(Error::NoBuildTargets),
+            Some(keys) => {
+                let mut targets = keys
+                    .iter()
+                    .map(|key| key.parse())
+                    .collect::<Result<Vec<Target>, _>>()?;
+                targets.sort();
+                targets.dedup();
+                targets
+            }
+        };
+
+        Ok(Self {
+            targets,
+            output: output.unwrap_or_else(|| PathBuf::from(DEFAULT_OUTPUT)),
+        })
+    }
 }
 
 #[derive(Debug)]
@@ -452,6 +508,40 @@ mod tests {
         assert!(
             matches!(&extra.display, Display::Static(frame) if frame.path == Path::new("extra.png"))
         );
+    }
+
+    #[test]
+    fn reads_build_settings() {
+        let open = |build: &str| {
+            let manifest = format!("{HEADER}{build}");
+            Project::open_with(store(&[(PROJECT_FILE, &manifest)])).map(|project| project.build)
+        };
+
+        let settings = |targets: &[Target], output: &str| BuildSettings {
+            targets: targets.to_vec(),
+            output: PathBuf::from(output),
+        };
+        let cases = [
+            ("", settings(Target::ALL, "output")),
+            ("[build]\n", settings(Target::ALL, "output")),
+            ("[build]\noutput = \"dist\"", settings(Target::ALL, "dist")),
+            (
+                "[build]\ntargets = [\"web\", \"windows\", \"win\"]",
+                settings(&[Target::Windows, Target::Web], "output"),
+            ),
+        ];
+        for (build, expected) in cases {
+            assert_eq!(open(build).expect(build), expected, "{build:?}");
+        }
+
+        let errors = [
+            ("[build]\ntargets = []", "empty"),
+            ("[build]\ntargets = [\"amiga\"]", "amiga"),
+        ];
+        for (build, expected) in errors {
+            let error = open(build).expect_err(build).to_string();
+            assert!(error.contains(expected), "{build:?}: {error}");
+        }
     }
 
     #[test]
