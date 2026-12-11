@@ -1,0 +1,48 @@
+; Old Scheme
+; A hand-written scheme in the style of cursor packs from before Windows 10:
+; string keys for each file, mixed case, an empty flags field and only 15
+; entries, without the pin and person roles.
+
+[Version]
+signature="$CHICAGO$"
+
+[DefaultInstall]
+CopyFiles = Scheme.Cur, Scheme.Txt
+AddReg    = Scheme.Reg
+
+[DestinationDirs]
+Scheme.Cur = 10,"%CUR_DIR%"
+Scheme.Txt = 10,"%CUR_DIR%"
+
+[Scheme.Reg]
+HKCU,"Control Panel\Cursors\Schemes","%SCHEME_NAME%",,"%10%\%CUR_DIR%\%pointer%,%10%\%CUR_DIR%\%help%,%10%\%CUR_DIR%\%work%,%10%\%CUR_DIR%\%busy%,%10%\%CUR_DIR%\%cross%,%10%\%CUR_DIR%\%Text%,%10%\%CUR_DIR%\%Hand%,%10%\%CUR_DIR%\%unavailable%,%10%\%CUR_DIR%\%Vert%,%10%\%CUR_DIR%\%Horz%,%10%\%CUR_DIR%\%Dgn1%,%10%\%CUR_DIR%\%Dgn2%,%10%\%CUR_DIR%\%move%,%10%\%CUR_DIR%\%alternate%,%10%\%CUR_DIR%\%link%"
+
+[Scheme.Cur]
+Old Arrow.cur
+old help.cur
+Old Working.ani
+Old Working.ani
+Old Beam.cur
+Old Link.cur
+Old Move.cur
+
+[Scheme.Txt]
+
+[Strings]
+CUR_DIR       = "Cursors\Old Scheme"
+SCHEME_NAME   = "Old Scheme"
+pointer       = "Old Arrow.cur"
+help          = "Old Help.cur"
+work          = "Old Working.ani"
+busy          = "Old Working.ani"
+text          = "Old Beam.cur"
+move          = "Old Move.cur"
+link          = "Old Link.cur"
+alternate     = "Old Missing.cur"
+cross         = ""
+hand          = ""
+unavailable   = ""
+vert          = ""
+horz          = ""
+dgn1          = ""
+dgn2          = ""

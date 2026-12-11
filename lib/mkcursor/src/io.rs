@@ -44,10 +44,15 @@ impl ProjectStore for DirectoryStore {
 
     fn list(&self, directory: &Path) -> std::io::Result<Vec<PathBuf>> {
         std::fs::read_dir(self.path.join(directory))?
+            // Symbolic links are followed, as Xcursor themes link aliases;
+            // broken ones are left out.
             .filter_map(|entry| match entry {
-                Ok(entry) => match entry.file_type() {
-                    Ok(kind) if kind.is_file() => Some(Ok(directory.join(entry.file_name()))),
+                Ok(entry) => match std::fs::metadata(entry.path()) {
+                    Ok(metadata) if metadata.is_file() => {
+                        Some(Ok(directory.join(entry.file_name())))
+                    }
                     Ok(_) => None,
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
                     Err(error) => Some(Err(error)),
                 },
                 Err(error) => Some(Err(error)),

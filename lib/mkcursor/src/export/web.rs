@@ -20,11 +20,11 @@ pub fn export(build: &Build, output: &mut dyn ProjectStore) -> Result<Vec<Warnin
 
     let mut warnings = Vec::new();
 
-    // Cursors that only claim other platforms' roles aren't for the web.
+    // Cursors that only claim other targets' roles aren't for the web.
     let cursors = build
         .artwork
         .iter()
-        .filter(|(cursor, _)| !roles::is_platform_only(build.project, cursor));
+        .filter(|(cursor, _)| !roles::is_target_only(build.project, cursor));
 
     for (cursor, artwork) in cursors {
         if artwork.is_animated() {

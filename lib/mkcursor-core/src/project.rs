@@ -7,17 +7,24 @@ use crate::Assignment;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error("{0}")]
+    #[error(transparent)]
     Io(#[from] std::io::Error),
-    #[error("{0}")]
+    #[error(transparent)]
     TomlSer(#[from] toml::ser::Error),
-    #[error("{0}")]
+    #[error(transparent)]
     TomlDe(#[from] toml::de::Error),
+    #[error(
+        "project file version {found} isn't supported; this version of mkcursor reads version {}",
+        ProjectFile::VERSION
+    )]
+    UnsupportedVersion { found: u32 },
 }
 
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ProjectFile {
+    /// The project file format's version. Stays 0 until mkcursor 1.0.
+    pub version: u32,
     pub name: String,
     pub author: String,
     pub license: Option<String>,
@@ -29,11 +36,18 @@ impl TryFrom<&[u8]> for ProjectFile {
     type Error = Error;
 
     fn try_from(data: &[u8]) -> Result<Self, Self::Error> {
-        toml::from_slice(data).map_err(Into::into)
+        let project: ProjectFile = toml::from_slice(data)?;
+        match project.version {
+            Self::VERSION => Ok(project),
+            found => Err(Error::UnsupportedVersion { found }),
+        }
     }
 }
 
 impl ProjectFile {
+    /// The only project file version this build reads and writes.
+    pub const VERSION: u32 = 0;
+
     pub fn to_toml(&self) -> Result<String, Error> {
         toml::to_string(self).map_err(Into::into)
     }
@@ -56,10 +70,10 @@ pub struct CursorDef {
     /// Duration of each animation frame, in milliseconds.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub frame_duration: Option<u32>,
-    /// Platform roles this cursor claims explicitly, by platform; these take
+    /// Target roles this cursor claims explicitly, by target key; these take
     /// precedence over roles derived from `assign`.
     #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
-    pub platform: IndexMap<String, Roles>,
+    pub target: IndexMap<String, Roles>,
     /// Images drawn for other scales, keyed by scale factor (`"2"`, `"1.5"`).
     /// Images named `<file>@<scale>x` are found without being listed.
     #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
@@ -129,6 +143,7 @@ mod tests {
     fn parses_cursor_definitions() {
         let project = parse(
             r#"
+            version = 0
             name = "Test"
             author = "Me"
 
@@ -141,8 +156,8 @@ mod tests {
             frame-duration = 50
 
             [cursors.location]
-            platform.windows = "pin"
-            platform.macos = ["arrow", "arrow-s"]
+            target.windows = "pin"
+            target.macursor = ["arrow", "arrow-s"]
 
             [cursors.text]
             scales.2 = { file = "text-big.png" }
@@ -165,13 +180,13 @@ mod tests {
             ])
         );
         assert_eq!(busy.frame_duration, Some(50));
-        assert!(busy.platform.is_empty());
+        assert!(busy.target.is_empty());
 
         let location = &project.cursors["location"];
-        let roles = |target: &str| location.platform[target].names().to_vec();
+        let roles = |target: &str| location.target[target].names().to_vec();
         assert_eq!(roles("windows"), ["pin"]);
-        assert_eq!(roles("macos"), ["arrow", "arrow-s"]);
-        assert_eq!(location.platform.len(), 2);
+        assert_eq!(roles("macursor"), ["arrow", "arrow-s"]);
+        assert_eq!(location.target.len(), 2);
 
         let scales = &project.cursors["text"].scales;
         assert_eq!(scales.keys().collect::<Vec<_>>(), ["2", "1.5"]);
@@ -181,41 +196,43 @@ mod tests {
 
     #[test]
     fn rejects_invalid_projects() {
+        const HEADER: &str = "version = 0\nname = \"a\"\nauthor = \"b\"\n";
         let cases = [
-            (
-                "unknown cursor key",
-                "name = \"a\"\nauthor = \"b\"\n[cursors.x]\nhotpoint = [1, 2]",
-            ),
-            (
-                "unknown top-level key",
-                "name = \"a\"\nauthor = \"b\"\nversion = 1",
-            ),
-            (
-                "unknown assignment",
-                "name = \"a\"\nauthor = \"b\"\n[cursors.x]\nassign = \"arrow\"",
-            ),
-            (
-                "short hotspot",
-                "name = \"a\"\nauthor = \"b\"\n[cursors.x]\nhotspot = [1]",
-            ),
-            ("missing author", "name = \"a\""),
+            ("unknown cursor key", "[cursors.x]\nhotpoint = [1, 2]"),
+            ("unknown top-level key", "edition = 1"),
+            ("unknown assignment", "[cursors.x]\nassign = \"arrow\""),
+            ("short hotspot", "[cursors.x]\nhotspot = [1]"),
             (
                 "unknown scale key",
-                "name = \"a\"\nauthor = \"b\"\n[cursors.x]\nscales.2 = { image = \"a.png\" }",
+                "[cursors.x]\nscales.2 = { image = \"a.png\" }",
             ),
-            (
-                "role is not a string",
-                "name = \"a\"\nauthor = \"b\"\n[cursors.x]\nplatform.windows = 1",
-            ),
+            ("role is not a string", "[cursors.x]\ntarget.windows = 1"),
         ];
-        for (description, text) in cases {
+        for (description, body) in cases {
+            assert!(parse(&format!("{HEADER}{body}")).is_err(), "{description}");
+        }
+
+        let headers = [
+            ("missing author", "version = 0\nname = \"a\""),
+            ("missing version", "name = \"a\"\nauthor = \"b\""),
+        ];
+        for (description, text) in headers {
             assert!(parse(text).is_err(), "{description}");
         }
     }
 
     #[test]
+    fn rejects_other_versions() {
+        let result = parse("version = 1\nname = \"a\"\nauthor = \"b\"");
+        assert!(
+            matches!(result, Err(Error::UnsupportedVersion { found: 1 })),
+            "{result:?}"
+        );
+    }
+
+    #[test]
     fn round_trips_through_toml() {
-        let text = "name = \"a\"\nauthor = \"b\"\n\n[cursors.x]\nassign = \"wait\"\nhotspot = [1.0, 2.0]\n";
+        let text = "version = 0\nname = \"a\"\nauthor = \"b\"\n\n[cursors.x]\nassign = \"wait\"\nhotspot = [1.0, 2.0]\n";
         let project = parse(text).expect("project parses");
         let written = project.to_toml().expect("project serialises");
         let reparsed = parse(&written).expect("written project parses");

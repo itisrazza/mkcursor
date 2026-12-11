@@ -71,7 +71,7 @@ fn cursor_from_definition(
         file,
         frames,
         frame_duration,
-        platform,
+        target,
         scales,
     } = definition;
 
@@ -110,7 +110,7 @@ fn cursor_from_definition(
         hotspot,
         scales,
         assignment: assign.or_else(|| Assignment::from_str(name).ok()),
-        platform: platform
+        claims: target
             .into_iter()
             .map(|(target, roles)| (target, roles.names().to_vec()))
             .collect(),
@@ -329,7 +329,7 @@ pub enum Error {
     #[error("project file ({PROJECT_FILE}) not found")]
     ProjectFileNotFound,
 
-    #[error("invalid project file: {0}")]
+    #[error("invalid project file")]
     ProjectFileInvalid(#[from] crate::core::project::Error),
 
     #[error("cursor `{cursor}`: {reason}")]
@@ -348,7 +348,7 @@ pub enum Error {
     #[error("cursor `{cursor}`: no image found (tried {tried:?}); set `file` or `frames`")]
     ImageNotFound { cursor: String, tried: Vec<PathBuf> },
 
-    #[error("{0}")]
+    #[error(transparent)]
     Io(#[from] std::io::Error),
 }
 
@@ -390,7 +390,7 @@ mod tests {
             })
     }
 
-    const HEADER: &str = "name = \"Test\"\nauthor = \"Me\"\n";
+    const HEADER: &str = "version = 0\nname = \"Test\"\nauthor = \"Me\"\n";
 
     #[test]
     fn resolves_cursor_images_and_assignments() {

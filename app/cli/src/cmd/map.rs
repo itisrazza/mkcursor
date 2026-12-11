@@ -2,15 +2,16 @@ use anyhow::Context as _;
 use mkcursor::{
     project::Project,
     roles::{self, Row},
+    target::Target,
 };
 
-use super::build::BuildTarget;
+use super::target_parser;
 use crate::Context;
 
 #[derive(clap::Args, Clone)]
 pub struct Args {
-    #[arg(short, long, help = "Targets to show (blank shows all)")]
-    target: Vec<BuildTarget>,
+    #[arg(short, long, value_parser = target_parser(), help = "Targets to show (blank shows all)")]
+    target: Vec<Target>,
 
     #[arg(long, help = "Also list roles no cursor fills")]
     all: bool,
@@ -22,7 +23,7 @@ pub fn run(ctx: Context, args: Args) -> anyhow::Result<()> {
     roles::validate(&project)?;
 
     let targets = match args.target.is_empty() {
-        true => BuildTarget::ALL.to_vec(),
+        true => Target::ALL.to_vec(),
         false => args.target,
     };
 
@@ -31,7 +32,6 @@ pub fn run(ctx: Context, args: Args) -> anyhow::Result<()> {
             println!();
         }
 
-        let target = target.export_target();
         println!("{target}");
 
         let rows: Vec<Row> = roles::plan(&project, target)

@@ -1,14 +1,18 @@
 [package]
 name = "mkcursor-core"
-version = "0.1.0"
-edition = "2024"
-license = "MIT OR Apache-2.0"
-description = "Cursor model, project schema and byte-level encoders for mkcursor"
-repository = "https://github.com/itisrazza/mkcursor"
-readme = "../../README.md"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+description = "Cursor model, project schema and byte-level cursor file encoders and decoders for mkcursor"
+categories = ["encoding", "multimedia::images", "parser-implementations"]
 
 [dependencies]
 indexmap.workspace = true
+# Reads MaCursor themes; pure Rust, so it suits this crate.
+plist = { version = "1.10.5", default-features = false }
 serde.workspace = true
 thiserror.workspace = true
 toml = { version = "1.2.3", features = ["preserve_order"] }

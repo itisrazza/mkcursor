@@ -8,8 +8,8 @@ pub struct Cursor {
     pub display: Display,
     pub hotspot: Hotspot,
     pub assignment: Option<Assignment>,
-    /// Platform roles claimed explicitly, keyed by platform.
-    pub platform: IndexMap<String, Vec<String>>,
+    /// Target roles claimed explicitly, keyed by target.
+    pub claims: IndexMap<String, Vec<String>>,
     /// Images drawn for scales other than 1x, smallest first.
     pub scales: Vec<ScaledDisplay>,
 }

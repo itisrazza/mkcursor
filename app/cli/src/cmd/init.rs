@@ -38,6 +38,7 @@ pub fn run(ctx: Context, args: Args) -> anyhow::Result<()> {
     };
 
     let project = ProjectFile {
+        version: ProjectFile::VERSION,
         name,
         author: args.author,
         license: args.license,

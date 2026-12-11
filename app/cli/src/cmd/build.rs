@@ -1,12 +1,9 @@
-use std::{collections::BTreeSet, fmt::Display, path::PathBuf};
+use std::{collections::BTreeSet, path::PathBuf};
 
 use anyhow::Context as _;
-use mkcursor::{
-    export::{Build, Target},
-    io::DirectoryStore,
-    project::Project,
-};
+use mkcursor::{export::Build, io::DirectoryStore, project::Project, target::Target};
 
+use super::target_parser;
 use crate::Context;
 
 #[derive(clap::Args, Clone)]
@@ -14,61 +11,8 @@ pub struct Args {
     #[arg(short, long, help = "Output directory")]
     output: Option<PathBuf>,
 
-    #[arg(short, long, help = "Targets to build (blank exports all)")]
-    target: Vec<BuildTarget>,
-}
-
-#[derive(clap::ValueEnum, Debug, Clone, Copy, Hash, PartialEq, Eq, PartialOrd, Ord)]
-pub(super) enum BuildTarget {
-    #[value(alias = "win", alias = "win32")]
-    Windows,
-
-    #[value(alias = "macos", alias = "macursor")]
-    Mac,
-
-    #[value(
-        name = "freedesktop",
-        alias = "xdg",
-        alias = "linux",
-        alias = "x11",
-        alias = "xorg",
-        alias = "wayland",
-        alias = "gnome",
-        alias = "kde"
-    )]
-    FreeDesktop,
-
-    #[value(alias = "css")]
-    Web,
-}
-
-impl BuildTarget {
-    pub(super) const ALL: &[BuildTarget] =
-        &[Self::Windows, Self::Mac, Self::FreeDesktop, Self::Web];
-
-    fn folder_name(self) -> &'static str {
-        match self {
-            Self::Windows => "windows",
-            Self::Mac => "macursor",
-            Self::FreeDesktop => "freedesktop",
-            Self::Web => "web",
-        }
-    }
-
-    pub(super) fn export_target(self) -> Target {
-        match self {
-            Self::Windows => Target::Windows,
-            Self::Mac => Target::MacOS,
-            Self::FreeDesktop => Target::FreeDesktop,
-            Self::Web => Target::Web,
-        }
-    }
-}
-
-impl Display for BuildTarget {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{self:?}")
-    }
+    #[arg(short, long, value_parser = target_parser(), help = "Targets to build (blank exports all)")]
+    target: Vec<Target>,
 }
 
 pub fn run(ctx: Context, args: Args) -> anyhow::Result<()> {
@@ -76,8 +20,8 @@ pub fn run(ctx: Context, args: Args) -> anyhow::Result<()> {
         .output
         .unwrap_or_else(|| ctx.source_path.join("output"));
 
-    let targets: BTreeSet<BuildTarget> = if args.target.is_empty() {
-        BuildTarget::ALL.iter().copied().collect()
+    let targets: BTreeSet<Target> = if args.target.is_empty() {
+        Target::ALL.iter().copied().collect()
     } else {
         args.target.into_iter().collect()
     };
@@ -87,11 +31,11 @@ pub fn run(ctx: Context, args: Args) -> anyhow::Result<()> {
     let build = Build::new(&project)?;
 
     for target in targets {
-        let directory = output.join(target.folder_name());
+        let directory = output.join(target.key());
         println!("Building for {target} -> {}", directory.display());
 
         let warnings = build
-            .export(target.export_target(), &mut DirectoryStore::new(&directory))
+            .export(target, &mut DirectoryStore::new(&directory))
             .with_context(|| format!("building for {target}"))?;
 
         for warning in warnings {

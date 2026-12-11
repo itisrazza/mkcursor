@@ -1,14 +1,14 @@
 use std::path::PathBuf;
 
-use mkcursor_core::freedesktop::{Cursor, encode_xcursor, index_theme};
+use mkcursor_core::xcursor::{Role, encode};
 
-use super::{Build, Error, Target, Warning, file_name, write};
-use crate::{io::ProjectStore, roles};
+use super::{Build, Error, Warning, file_name, write};
+use crate::{io::ProjectStore, roles, target::Target};
 
 /// Common cursor sizes across GNOME, KDE and XFCE scaling settings.
 const SIZES: &[u32] = &[24, 32, 48, 64, 96];
 /// The default `XCURSOR_SIZE`.
-const NOMINAL: u32 = 24;
+pub(crate) const NOMINAL: u32 = 24;
 
 pub fn export(build: &Build, output: &mut dyn ProjectStore) -> Result<Vec<Warning>, Error> {
     let metadata = &build.project.metadata;
@@ -18,10 +18,10 @@ pub fn export(build: &Build, output: &mut dyn ProjectStore) -> Result<Vec<Warnin
     write(
         output,
         theme.join("index.theme"),
-        index_theme(&metadata.name, &comment).as_bytes(),
+        encode::index_theme(&metadata.name, &comment).as_bytes(),
     )?;
 
-    let fills = roles::fill::<Cursor>(build.project, Target::FreeDesktop);
+    let fills = roles::fill::<Role>(build.project, Target::Xcursor);
 
     let mut used: Vec<&str> = fills.iter().map(|fill| fill.cursor.as_str()).collect();
     used.sort();
@@ -32,7 +32,7 @@ pub fn export(build: &Build, output: &mut dyn ProjectStore) -> Result<Vec<Warnin
         .map(|&cursor| {
             (
                 cursor,
-                encode_xcursor(&build.artwork[cursor].render_steps(SIZES, NOMINAL)),
+                encode::cursor(&build.artwork[cursor].render_steps(SIZES, NOMINAL)),
             )
         })
         .collect::<Vec<_>>();

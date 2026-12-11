@@ -1,8 +1,8 @@
 // https://gist.github.com/david-ly/687922256a5c6a7b7b98a52980a984a1
 
-use crate::{Bitmap, Frame};
+use crate::Bitmap;
 
-use super::Assignment;
+use super::{Animation, CursorFrame, Image, Role};
 
 const BITMAPINFOHEADER_SIZE: u32 = 40;
 const ICONDIR_SIZE: usize = 6;
@@ -10,12 +10,16 @@ const ICONDIRENTRY_SIZE: usize = 16;
 
 /// Encodes one cursor image at several sizes as a `.cur` file.
 ///
-/// Images are stored as 32-bit BGRA bitmaps with an AND mask derived from
-/// alpha, which every Windows version since XP reads.
-pub fn encode_cur(sizes: &[Frame]) -> Vec<u8> {
+/// Bitmaps are stored as 32-bit BGRA with an AND mask derived from alpha,
+/// which every Windows version since XP reads. PNGs are stored as they are,
+/// which needs Windows Vista or later.
+pub fn cur(sizes: &[CursorFrame]) -> Vec<u8> {
     let images: Vec<Vec<u8>> = sizes
         .iter()
-        .map(|frame| encode_dib(&frame.bitmap))
+        .map(|frame| match &frame.image {
+            Image::Bitmap(bitmap) => dib(bitmap),
+            Image::Png(png) => png.clone(),
+        })
         .collect();
 
     let header = [0u16, 2, sizes.len() as u16]
@@ -41,25 +45,21 @@ pub fn encode_cur(sizes: &[Frame]) -> Vec<u8> {
         .collect()
 }
 
-fn directory_entry(frame: &Frame, length: usize, offset: usize) -> Vec<u8> {
-    // A dimension of 256 is stored as 0.
+fn directory_entry(frame: &CursorFrame, length: usize, offset: usize) -> Vec<u8> {
+    // A dimension of 256 is stored as 0, as is one a PNG doesn't give.
     let dimension = |value: u32| (value % 256) as u8;
+    let (width, height) = frame.image.size().unwrap_or_default();
 
-    [
-        dimension(frame.bitmap.width),
-        dimension(frame.bitmap.height),
-        0,
-        0,
-    ]
-    .into_iter()
-    .chain((frame.hotspot.0 as u16).to_le_bytes())
-    .chain((frame.hotspot.1 as u16).to_le_bytes())
-    .chain((length as u32).to_le_bytes())
-    .chain((offset as u32).to_le_bytes())
-    .collect()
+    [dimension(width), dimension(height), 0, 0]
+        .into_iter()
+        .chain((frame.hotspot.0 as u16).to_le_bytes())
+        .chain((frame.hotspot.1 as u16).to_le_bytes())
+        .chain((length as u32).to_le_bytes())
+        .chain((offset as u32).to_le_bytes())
+        .collect()
 }
 
-fn encode_dib(bitmap: &Bitmap) -> Vec<u8> {
+fn dib(bitmap: &Bitmap) -> Vec<u8> {
     let width = bitmap.width as usize;
     let rows: Vec<&[u8]> = bitmap.rgba.chunks_exact(width * 4).rev().collect();
 
@@ -97,15 +97,9 @@ fn encode_dib(bitmap: &Bitmap) -> Vec<u8> {
     header.chain(color).chain(mask).collect()
 }
 
-/// Metadata stored in an `.ani` file's `INFO` list.
-pub struct AniInfo<'a> {
-    pub title: &'a str,
-    pub author: &'a str,
-}
-
-/// Encodes an animated cursor. Each step is a set of sizes for one frame;
-/// its duration is taken from the first size.
-pub fn encode_ani(info: &AniInfo, steps: &[Vec<Frame>]) -> Vec<u8> {
+/// Encodes an animated cursor as an `.ani` file.
+pub fn ani(animation: &Animation) -> Vec<u8> {
+    let steps = &animation.steps;
     const AF_ICON: u32 = 1;
 
     let header = [
@@ -131,15 +125,15 @@ pub fn encode_ani(info: &AniInfo, steps: &[Vec<Frame>]) -> Vec<u8> {
 
     let frames = steps
         .iter()
-        .flat_map(|sizes| chunk(b"icon", &encode_cur(sizes)))
+        .flat_map(|sizes| chunk(b"icon", &cur(sizes)))
         .collect::<Vec<u8>>();
 
     let body = [
         list(
             b"INFO",
             &[
-                chunk(b"INAM", &zstr(info.title)),
-                chunk(b"IART", &zstr(info.author)),
+                chunk(b"INAM", &zstr(&animation.title)),
+                chunk(b"IART", &zstr(&animation.author)),
             ]
             .concat(),
         ),
@@ -182,16 +176,16 @@ fn riff(kind: &[u8; 4], data: &[u8]) -> Vec<u8> {
 /// Generates an `install.inf` that copies the cursor files to
 /// `%WINDIR%\Cursors\<scheme>` and registers them as a scheme in Mouse
 /// Properties.
-pub fn install_inf(scheme: &str, files: &[(Assignment, String)]) -> String {
+pub fn install_inf(scheme: &str, files: &[(Role, String)]) -> String {
     let scheme = escape_inf(scheme);
-    let file_for = |slot: Assignment| {
+    let file_for = |slot: Role| {
         files
             .iter()
             .find(|(assigned, _)| *assigned == slot)
             .map(|(_, file)| file)
     };
 
-    let scheme_value = Assignment::SCHEME_ORDER
+    let scheme_value = Role::SCHEME_ORDER
         .iter()
         .map(|&slot| {
             file_for(slot)
@@ -239,6 +233,7 @@ fn escape_inf(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Frame;
 
     fn frame(size: u32, hotspot: (u32, u32)) -> Frame {
         let rgba = (0..size * size)
@@ -272,7 +267,7 @@ mod tests {
     #[test]
     fn cur_directory_describes_each_size() {
         let sizes = [frame(32, (3, 4)), frame(48, (5, 6)), frame(256, (7, 8))];
-        let data = encode_cur(&sizes);
+        let data = cur(&sizes.clone().map(CursorFrame::from));
 
         assert_eq!(u16_at(&data, 0), 0);
         assert_eq!(u16_at(&data, 2), 2, "type is cursor");
@@ -296,7 +291,7 @@ mod tests {
 
     #[test]
     fn dib_is_bottom_up_bgra_with_alpha_mask() {
-        let data = encode_dib(&frame(32, (0, 0)).bitmap);
+        let data = dib(&frame(32, (0, 0)).bitmap);
         let pixels = BITMAPINFOHEADER_SIZE as usize;
 
         // The transparent pixel (0, 0) is on the last stored row.
@@ -316,14 +311,15 @@ mod tests {
 
     #[test]
     fn ani_is_a_riff_acon_with_a_frame_per_step() {
-        let steps = vec![vec![frame(32, (0, 0))], vec![frame(32, (0, 0))]];
-        let data = encode_ani(
-            &AniInfo {
-                title: "Wait",
-                author: "Me",
-            },
-            &steps,
-        );
+        let steps = vec![
+            vec![frame(32, (0, 0)).into()],
+            vec![frame(32, (0, 0)).into()],
+        ];
+        let data = ani(&Animation {
+            title: "Wait".into(),
+            author: "Me".into(),
+            steps,
+        });
 
         assert_eq!(&data[0..4], b"RIFF");
         assert_eq!(u32_at(&data, 4) as usize, data.len() - 8);
@@ -351,10 +347,10 @@ mod tests {
     #[test]
     fn inf_lists_files_in_scheme_order() {
         let files = [
-            (Assignment::Hand, "pointer.cur".to_string()),
-            (Assignment::Arrow, "default.cur".to_string()),
-            (Assignment::Wait, "wait.ani".to_string()),
-            (Assignment::AppStarting, "wait.ani".to_string()),
+            (Role::Hand, "pointer.cur".to_string()),
+            (Role::Arrow, "default.cur".to_string()),
+            (Role::Wait, "wait.ani".to_string()),
+            (Role::AppStarting, "wait.ani".to_string()),
         ];
         let inf = install_inf("100% \"Cursors\"", &files);
 
@@ -364,7 +360,7 @@ mod tests {
             .and_then(|(_, value)| value.strip_suffix('"'))
             .unwrap();
         let entries: Vec<&str> = value.split(',').collect();
-        assert_eq!(entries.len(), Assignment::SCHEME_ORDER.len());
+        assert_eq!(entries.len(), Role::SCHEME_ORDER.len());
         assert_eq!(entries[0], "%10%\\%CUR_DIR%\\default.cur");
         assert_eq!(entries[2], "%10%\\%CUR_DIR%\\wait.ani");
         assert_eq!(entries[3], "%10%\\%CUR_DIR%\\wait.ani");

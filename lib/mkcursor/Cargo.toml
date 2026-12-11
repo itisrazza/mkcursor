@@ -1,15 +1,35 @@
 [package]
 name = "mkcursor"
-version = "0.1.0"
-edition = "2024"
-license = "MIT OR Apache-2.0"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
 description = "Compile cursors drawn as SVG or PNG into cursor packs for Windows, macOS, Linux and the web"
-repository = "https://github.com/itisrazza/mkcursor"
-readme = "../../README.md"
+categories = ["graphics", "multimedia::images"]
 
 [dependencies]
 indexmap.workspace = true
-image = "0.25.10"
+# Every default format except `avif`, which only adds an AVIF encoder (and
+# the unmaintained `paste`) that mkcursor never uses.
+image = { version = "0.25.10", default-features = false, features = [
+    "rayon",
+    "bmp",
+    "dds",
+    "exr",
+    "ff",
+    "gif",
+    "hdr",
+    "ico",
+    "jpeg",
+    "png",
+    "pnm",
+    "qoi",
+    "tga",
+    "tiff",
+    "webp",
+] }
 mkcursor-core.workspace = true
 resvg = "0.51.0"
 thiserror.workspace = true

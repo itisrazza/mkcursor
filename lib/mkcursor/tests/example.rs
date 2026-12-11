@@ -1,9 +1,10 @@
 use std::path::{Path, PathBuf};
 
 use mkcursor::{
-    export::{Build, Target, Warning},
+    export::{Build, Warning},
     io::MemoryStore,
     project::Project,
+    target::Target,
 };
 
 fn example_project() -> Project {
@@ -64,8 +65,8 @@ fn windows_scheme_references_every_cursor_file() {
 }
 
 #[test]
-fn freedesktop_theme_has_standard_and_legacy_names() {
-    let (output, _) = export(Target::FreeDesktop);
+fn xcursor_theme_has_standard_and_legacy_names() {
+    let (output, _) = export(Target::Xcursor);
     let index = String::from_utf8(file(&output, "Razza Cursors/index.theme").to_vec()).unwrap();
     assert!(index.starts_with("[Icon Theme]\nName=Razza Cursors\n"));
 
@@ -86,8 +87,8 @@ fn freedesktop_theme_has_standard_and_legacy_names() {
 }
 
 #[test]
-fn macos_theme_maps_cursors_to_system_identifiers() {
-    let (output, _) = export(Target::MacOS);
+fn macursor_theme_maps_cursors_to_system_identifiers() {
+    let (output, _) = export(Target::MaCursor);
     let plist = String::from_utf8(file(&output, "Razza Cursors.cursor").to_vec()).unwrap();
 
     let identifiers = [
@@ -122,5 +123,5 @@ fn web_stylesheet_has_a_class_per_cursor() {
         assert_eq!(&file(&output, &format!("{cursor}.png"))[1..4], b"PNG");
         assert_eq!(&file(&output, &format!("{cursor}@2x.png"))[1..4], b"PNG");
     }
-    assert!(css.contains("url(\"progress.png\") 1 10, progress;"));
+    assert!(css.contains("url(\"progress.png\") 0 9, progress;"));
 }

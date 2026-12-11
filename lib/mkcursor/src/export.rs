@@ -8,45 +8,23 @@ use crate::{
     project::Project,
     render::Artwork,
     roles::{self, Fill},
+    target::Target,
 };
 
-mod freedesktop;
-mod macos;
+mod macursor;
 mod web;
-mod windows;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub enum Target {
-    Windows,
-    MacOS,
-    FreeDesktop,
-    Web,
-}
-
-impl Target {
-    pub const ALL: &[Target] = &[Self::Windows, Self::MacOS, Self::FreeDesktop, Self::Web];
-}
-
-impl fmt::Display for Target {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Target::Windows => "Windows",
-            Target::MacOS => "macOS",
-            Target::FreeDesktop => "FreeDesktop",
-            Target::Web => "Web",
-        })
-    }
-}
+pub(crate) mod windows;
+pub(crate) mod xcursor;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error("cursor `{cursor}`: {source}")]
+    #[error("cursor `{cursor}`")]
     Render {
         cursor: String,
         source: crate::render::Error,
     },
 
-    #[error("writing {path}: {source}")]
+    #[error("writing {path}")]
     Write {
         path: PathBuf,
         source: std::io::Error,
@@ -84,7 +62,7 @@ impl fmt::Display for Warning {
             Warning::Unsupported { cursor, reason } => write!(f, "`{cursor}` is skipped: {reason}"),
             Warning::Shadowed { cursor, by } => write!(
                 f,
-                "`{cursor}` is skipped: {} claim its roles with `platform` (see `mkcursor map`)",
+                "`{cursor}` is skipped: {} claim its roles with `target` (see `mkcursor map`)",
                 by.iter()
                     .map(|name| format!("`{name}`"))
                     .collect::<Vec<_>>()
@@ -149,20 +127,20 @@ impl<'a> Build<'a> {
     ) -> Result<Vec<Warning>, Error> {
         match target {
             Target::Windows => windows::export(self, output),
-            Target::MacOS => macos::export(self, output),
-            Target::FreeDesktop => freedesktop::export(self, output),
+            Target::MaCursor => macursor::export(self, output),
+            Target::Xcursor => xcursor::export(self, output),
             Target::Web => web::export(self, output),
         }
     }
 
     /// Warnings for cursors that fill none of a target's roles. Cursors
-    /// meant only for other platforms are skipped silently.
+    /// meant only for other targets are skipped silently.
     fn unused<S: Slot>(&self, fills: &[Fill<S>]) -> Vec<Warning> {
         self.project
             .cursors
             .iter()
             .filter(|(name, _)| !fills.iter().any(|fill| &fill.cursor == *name))
-            .filter(|(name, _)| !roles::is_platform_only(self.project, name))
+            .filter(|(name, _)| !roles::is_target_only(self.project, name))
             .map(|(name, definition)| {
                 let cursor = name.clone();
                 let Some(assignment) = definition.assignment else {
@@ -214,7 +192,7 @@ fn write(
         .map_err(|source| Error::Write { path, source })
 }
 
-/// Makes a name safe to use as a single path component on every platform.
+/// Makes a name safe to use as a single path component on every operating system.
 fn file_name(name: &str) -> String {
     name.chars()
         .map(|character| match character {
@@ -237,6 +215,48 @@ fn render_error(cursor: &str) -> impl FnOnce(crate::render::Error) -> Error + '_
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn warnings_read_as_sentences() {
+        let cursor = || "cell".to_string();
+        let cases = [
+            (
+                Warning::Unassigned { cursor: cursor() },
+                "`cell` is skipped: it has no assignment (set `assign`)",
+            ),
+            (
+                Warning::Unsupported {
+                    cursor: cursor(),
+                    reason: mkcursor_core::Error::UnknownTry {
+                        alternative: mkcursor_core::Assignment::Crosshair,
+                    }
+                    .to_string(),
+                },
+                "`cell` is skipped: doesn't have a matching role; try `crosshair`",
+            ),
+            (
+                Warning::Shadowed {
+                    cursor: cursor(),
+                    by: vec!["a".into(), "b".into()],
+                },
+                "`cell` is skipped: `a`, `b` claim its roles with `target` (see `mkcursor map`)",
+            ),
+            (
+                Warning::StaticOnly { cursor: cursor() },
+                "`cell` is animated, but only its first frame is used",
+            ),
+            (
+                Warning::UniformDuration {
+                    cursor: cursor(),
+                    duration_ms: 40,
+                },
+                "`cell` has uneven frame durations; every frame lasts 40 ms",
+            ),
+        ];
+        for (warning, expected) in cases {
+            assert_eq!(warning.to_string(), expected, "{warning:?}");
+        }
+    }
 
     #[test]
     fn file_names_are_single_safe_components() {

@@ -1,19 +1,16 @@
-use mkcursor_core::windows::{
-    Assignment,
-    export::{AniInfo, encode_ani, encode_cur, install_inf},
-};
+use mkcursor_core::windows::{Animation, CursorFrame, Role, encode};
 
-use super::{Build, Error, Target, Warning, file_name, write};
-use crate::{io::ProjectStore, roles};
+use super::{Build, Error, Warning, file_name, write};
+use crate::{io::ProjectStore, roles, target::Target};
 
 /// Sizes Windows picks from as the cursor size setting changes.
 const SIZES: &[u32] = &[32, 48, 64, 96, 128];
 /// The size of a cursor at 100% scale.
-const NOMINAL: u32 = 32;
+pub(crate) const NOMINAL: u32 = 32;
 
 pub fn export(build: &Build, output: &mut dyn ProjectStore) -> Result<Vec<Warning>, Error> {
-    let fills = roles::fill::<Assignment>(build.project, Target::Windows);
-    let slots: Vec<(Assignment, &str)> = fills
+    let fills = roles::fill::<Role>(build.project, Target::Windows);
+    let slots: Vec<(Role, &str)> = fills
         .iter()
         .map(|fill| (fill.slot, fill.cursor.as_str()))
         .collect();
@@ -27,7 +24,7 @@ pub fn export(build: &Build, output: &mut dyn ProjectStore) -> Result<Vec<Warnin
         .map(|&cursor| write_cursor(build, cursor, output).map(|file| (cursor, file)))
         .collect::<Result<Vec<_>, _>>()?;
 
-    let slot_files: Vec<(Assignment, String)> = slots
+    let slot_files: Vec<(Role, String)> = slots
         .iter()
         .filter_map(|(slot, cursor)| {
             files
@@ -37,7 +34,7 @@ pub fn export(build: &Build, output: &mut dyn ProjectStore) -> Result<Vec<Warnin
         })
         .collect();
 
-    let inf = install_inf(&build.project.metadata.name, &slot_files);
+    let inf = encode::install_inf(&build.project.metadata.name, &slot_files);
     write(output, "install.inf", &inf_bytes(&inf))?;
 
     Ok(build.unused(&fills))
@@ -62,19 +59,24 @@ fn write_cursor(
     output: &mut dyn ProjectStore,
 ) -> Result<String, Error> {
     let artwork = &build.artwork[cursor];
-    let steps = artwork.render_steps(SIZES, NOMINAL);
+    let steps: Vec<Vec<CursorFrame>> = artwork
+        .render_steps(SIZES, NOMINAL)
+        .into_iter()
+        .map(|sizes| sizes.into_iter().map(CursorFrame::from).collect())
+        .collect();
 
     let (file, data) = if artwork.is_animated() {
-        let info = AniInfo {
-            title: cursor,
-            author: &build.project.metadata.author,
+        let animation = Animation {
+            title: cursor.to_string(),
+            author: build.project.metadata.author.clone(),
+            steps,
         };
         (
             format!("{}.ani", file_name(cursor)),
-            encode_ani(&info, &steps),
+            encode::ani(&animation),
         )
     } else {
-        (format!("{}.cur", file_name(cursor)), encode_cur(&steps[0]))
+        (format!("{}.cur", file_name(cursor)), encode::cur(&steps[0]))
     };
 
     write(output, &file, &data)?;

@@ -11,16 +11,16 @@ use crate::{
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error("reading {path}: {source}")]
+    #[error("reading {path}")]
     Read {
         path: PathBuf,
         source: std::io::Error,
     },
 
-    #[error("parsing SVG {path}: {source}")]
+    #[error("parsing SVG {path}")]
     Svg { path: PathBuf, source: usvg::Error },
 
-    #[error("decoding image {path}: {source}")]
+    #[error("decoding image {path}")]
     Image {
         path: PathBuf,
         source: image::ImageError,
@@ -29,8 +29,8 @@ pub enum Error {
     #[error("{path} has no size")]
     Empty { path: PathBuf },
 
-    #[error("encoding PNG: {0}")]
-    EncodePng(image::ImageError),
+    #[error("encoding PNG")]
+    EncodePng(#[source] image::ImageError),
 }
 
 /// A decoded source image.
@@ -137,8 +137,11 @@ impl Source {
             Source::Svg(_) => {
                 let (width, height) = self.size();
                 // Measure at a high resolution so the crop stays tight at large
-                // sizes.
-                let oversample = (CONTENT_PROBE_SIZE / width.max(height)).max(1.0);
+                // sizes, and at a whole number of pixels per unit so edges
+                // drawn on whole or half units are measured exactly. A
+                // fractional grid rounds them outwards, which leaves an empty
+                // row or column at the largest sizes.
+                let oversample = (CONTENT_PROBE_SIZE / width.max(height)).floor().max(1.0);
                 let bitmap = self.rasterize(
                     (0.0, 0.0),
                     oversample,
@@ -436,6 +439,16 @@ impl Artwork {
     }
 }
 
+/// Decodes a PNG, or any image format mkcursor reads, into a bitmap.
+pub fn decode_png(png: &[u8]) -> Result<Bitmap, image::ImageError> {
+    let image = image::load_from_memory(png)?.into_rgba8();
+    Ok(Bitmap {
+        width: image.width(),
+        height: image.height(),
+        rgba: image.into_raw(),
+    })
+}
+
 pub fn encode_png(bitmap: &Bitmap) -> Result<Vec<u8>, Error> {
     let mut png = Vec::new();
     PngEncoder::new(&mut png)
@@ -689,6 +702,17 @@ mod tests {
             [0, 0, 0, 0],
             "padding below a wide image"
         );
+    }
+
+    #[test]
+    fn decodes_pngs_it_encoded() {
+        let bitmap = Bitmap {
+            width: 2,
+            height: 1,
+            rgba: vec![255, 0, 0, 255, 0, 0, 255, 128],
+        };
+        assert_eq!(decode_png(&encode_png(&bitmap).unwrap()).unwrap(), bitmap);
+        assert!(decode_png(b"\x89PNG\r\n\x1a\nnot really").is_err());
     }
 
     #[test]
