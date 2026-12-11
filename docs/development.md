@@ -34,6 +34,8 @@
 
 `app/desktop` builds on its own, with its own `Cargo.lock`, because Tauri needs the system's web view libraries and the web app's `dist` folder to compile. Keeping it out of the workspace keeps `just test` working on machines without them. Its commands only move files; anything about cursors belongs in `app/web` or the library.
 
+Dependencies are optimised even in debug builds (`[profile.dev.package."*"]` in both `Cargo.toml`s): decoding and rendering images unoptimised is slow enough to make the app lag. The workspace's own crates stay unoptimised, so they rebuild quickly.
+
 To try a change in the browser, `just web-serve`. Folder access needs a Chromium-based browser; others fall back to uploads and zip downloads. `Try the example` on the start screen opens `example/` from inside the app.
 
 ## CI
