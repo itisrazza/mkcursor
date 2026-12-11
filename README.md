@@ -59,6 +59,17 @@ It reads:
 
 It writes the images as PNGs, with a `mkcursor.toml` that gives each cursor the same roles. The project is named after the pack. `--into` must not already hold a project.
 
+## Apps
+
+The same compiler comes as an app, for the web and the desktop, for when a window is easier than a terminal. It opens a project folder and shows each cursor's art with its hotspot and crop, what every target will render, which cursor fills each role and why, and every problem as you change things. Changes go into `mkcursor.toml`, keeping your comments, so the command line and CI build exactly what you see.
+
+It never edits art: keep drawing in your own tools, and the app picks up saved changes when its window comes back into focus.
+
+- **Web**: build it with `just web` and serve `app/web/dist`, or run `just web-serve`. Everything runs in your browser and files stay on your device. Chromium-based browsers open folders in place; others work on uploads and save zips.
+- **Desktop**: `just desktop` runs it, `just desktop-bundle` makes an installer for your system. It's the web app in a native window, reading and writing folders directly.
+
+Both can also import packs, and build packs as downloads. See [docs/development.md](docs/development.md#apps) for what building them needs.
+
 ## Drawing cursors
 
 Draw each cursor at its real size: one unit of the source canvas becomes one pixel at 100% scale (one point on macOS). SVGs are re-rendered for each size, so they stay sharp on high-DPI displays; PNGs are upscaled.
@@ -181,3 +192,5 @@ Licensed under either of
 - MIT License ([LICENSE-MIT](LICENSE-MIT))
 
 at your option.
+
+The apps bundle [Nunito Sans](https://github.com/Fonthausen/NunitoSans) and [Ioskeley Mono](https://github.com/ahatem/IoskeleyMono), both under the SIL Open Font License 1.1; their licences are in [app/web/assets/fonts](app/web/assets/fonts).

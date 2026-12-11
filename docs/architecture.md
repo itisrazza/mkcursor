@@ -9,8 +9,8 @@ mkcursor compiles a folder of drawings and a `mkcursor.toml` into cursor packs. 
 | `lib/mkcursor-core` | `mkcursor-core` | Pure logic with no I/O: the cursor model, project file schema, target roles, and byte-level encoders and decoders. |
 | `lib/mkcursor` | `mkcursor` | The library frontends use: loading projects through a `ProjectStore`, rendering, deciding roles and exporting. |
 | `app/cli` | `mkcursor-cli` | The command-line frontend, installed as `mkcursor`. |
-| `app/desktop` | `mkcursor-desktop` | Desktop frontend (stub, unpublished). |
-| `app/web` | — | Web frontend (planned). |
+| `app/web` | `mkcursor-web` | The app, in Rust with [Leptos](https://leptos.dev), compiled to WebAssembly. Unpublished; served as a website and inside the desktop app. |
+| `app/desktop` | `mkcursor-desktop` | A [Tauri](https://tauri.app) window around `app/web`, adding folder access. Unpublished, and outside the workspace (see [development](development.md#apps)). |
 | `example` | — | A small project: the end-to-end test fixture, and something to try builds on. |
 
 Dependencies only point down the table: frontends call `mkcursor` (`Project::open`, `Build::new`, `Build::export`, `roles::plan`, `target::Target`) and never reach past it into file formats.
@@ -36,6 +36,21 @@ Importing runs this backwards: a target's `decode` module reads the files into f
 ## Editing projects
 
 The apps change `mkcursor.toml` through `edit::Document`, which edits the file as text with `toml_edit`, keeping the author's comments, key order and formatting. It only writes what it's told; reopening the text with `Project::open_with` checks the result, as for a file written by hand. Art is never edited: the apps read the images people export from their own tools.
+
+## The apps
+
+The web and desktop apps are one app. `app/web` runs mkcursor itself in WebAssembly: every change to the project file opens it again through a `MemoryStore` (`state::Analysis`), so the problems, role maps and rendered previews always match what `mkcursor build` would do. Builds run in the page too, exporting into a `MemoryStore` before the files are written or zipped.
+
+Only moving bytes is left to the host, in `app/web/src/host.js`:
+
+| | Browser | Desktop |
+| --- | --- | --- |
+| Opening a folder | The File System Access API where the browser has it (Chromium); elsewhere, a one-off upload, saved back as a zip | A native folder picker |
+| Reading and writing files | Through the folder's handle | `app/desktop`'s `list_files`, `read_file` and `write_file` commands, which refuse paths outside the folder |
+| Recent projects | Folder handles in IndexedDB | Paths in IndexedDB |
+| Showing and opening files | — | `reveal` and `open_file`, through the system's file manager and default apps |
+
+The apps re-read the folder when their window regains focus, so art saved in another tool shows up without a reload.
 
 ## Vocabulary
 
