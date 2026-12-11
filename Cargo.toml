@@ -1,6 +1,8 @@
 [workspace]
 resolver = "3"
-members = ["app/cli", "app/desktop", "lib/mkcursor", "lib/mkcursor-core"]
+members = ["app/cli", "app/web", "lib/mkcursor", "lib/mkcursor-core"]
+# The desktop shell needs Tauri's system libraries, so it builds on its own.
+exclude = ["app/desktop"]
 
 [workspace.package]
 version = "0.2.0"
