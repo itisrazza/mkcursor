@@ -214,6 +214,21 @@ impl Region {
             height: (self.y + self.height).max(other.y + other.height) - y,
         }
     }
+
+    /// The smallest region of whole units holding this one. Art drawn on
+    /// whole units then stays on the pixel grid at every whole scale,
+    /// instead of shifting by a fraction of a pixel and blurring.
+    fn whole(self) -> Region {
+        let floor = |value: f64| (value + SCALE_TOLERANCE).floor();
+        let ceil = |value: f64| (value - SCALE_TOLERANCE).ceil();
+        let (x, y) = (floor(self.x), floor(self.y));
+        Region {
+            x,
+            y,
+            width: ceil(self.x + self.width) - x,
+            height: ceil(self.y + self.height) - y,
+        }
+    }
 }
 
 /// Square sizes, in 1x pixels or points, that cropped art is padded up to.
@@ -338,7 +353,8 @@ impl Artwork {
             })
         } else {
             bounds
-        };
+        }
+        .whole();
 
         Self {
             durations,
@@ -656,14 +672,40 @@ mod tests {
                 hotspot: Hotspot::new(3.0, 3.0),
             }],
         );
-        // The empty 2x image reaches 1.5 units in, so the crop starts there.
-        assert_eq!(artwork.bounds.x, 1.5);
+        // The empty 2x image reaches 1.5 units in; the crop rounds out to
+        // the whole unit before it.
+        assert_eq!(artwork.bounds.x, 1.0);
 
         let frame = &artwork.render(1.0, 8)[0];
         let (x, y) = frame.hotspot;
         // The hotspot sits one pixel inside the art's corner, as drawn.
         assert_eq!(pixel(&frame.bitmap, x - 1, y - 1), [255; 4]);
         assert_eq!(pixel(&frame.bitmap, x - 2, y - 2), [0; 4]);
+    }
+
+    #[test]
+    fn crops_to_whole_units() {
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32">
+            <rect x="10.3" y="4.5" width="5" height="11.2" fill="#000"/>
+        </svg>"##;
+        let source =
+            Source::load(&store_with("a.svg", svg.as_bytes()), Path::new("a.svg")).unwrap();
+        let artwork = Artwork::new(vec![(source, 0)], Hotspot::new(10.5, 4.5));
+        assert_eq!(
+            artwork.bounds,
+            Region {
+                x: 10.0,
+                y: 4.0,
+                width: 6.0,
+                height: 12.0,
+            },
+            "fractional edges round outwards"
+        );
+
+        // Edges on whole units stay put.
+        let artwork = square_artwork(Hotspot::new(24.0, 24.0));
+        assert_eq!(artwork.bounds.x, 24.0);
+        assert_eq!(artwork.extent(), 24.0);
     }
 
     #[test]

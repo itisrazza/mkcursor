@@ -67,7 +67,7 @@ The apps re-read the folder when their window regains focus, so art saved in ano
 ## Rendering
 
 - One source unit is one pixel at 1x, or one point on macOS. Sources are drawn at their real size; an SVG yields every HiDPI size from one file.
-- `Artwork` crops to the visible pixels plus the hotspot, then pads to the smallest of `STANDARD_SIZES` that fits. SVGs are measured on a grid of a whole number of pixels per unit, so edges on whole or half units are found exactly and no size is left with an empty row or column. The set shares one extent, the largest cropped cursor's, so cursors stay in proportion and share a size.
+- `Artwork` crops to the visible pixels plus the hotspot, rounded out to whole units so art drawn on whole units stays on the pixel grid rather than blurring, then pads to the smallest of `STANDARD_SIZES` that fits. SVGs are measured on a grid of a whole number of pixels per unit, so edges on whole or half units are found exactly and no size is left with an empty row or column. The set shares one extent, the largest cropped cursor's, so cursors stay in proportion and share a size.
 - Hotspots in the project file are in source canvas coordinates; the crop offset is applied when rendering.
 - Images drawn for other scales (`<file>@<scale>x`, or the `scales` table) are used at their scale. Other scales resample the next larger image, else the largest. The crop covers every scale's art.
 - Targets with fixed image sizes (Windows from 32 px, Xcursor from 24 px) render with `render_nominal`, scaling relative to their 1x size.
