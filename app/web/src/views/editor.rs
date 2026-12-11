@@ -122,7 +122,6 @@ pub fn Editor() -> impl IntoView {
             </aside>
             <section class="centre">
                 <Canvas/>
-                <Rendered/>
             </section>
             <aside class="panel right">
                 <Inspector/>
@@ -345,6 +344,8 @@ struct CanvasState {
     playing: RwSignal<bool>,
     picking: RwSignal<bool>,
     pointer: RwSignal<Option<(f64, f64)>>,
+    /// Which of [`PREVIEWS`] the canvas shows; `None` shows the art itself.
+    preview: RwSignal<Option<usize>>,
 }
 
 impl CanvasState {
@@ -359,6 +360,7 @@ impl CanvasState {
             playing: RwSignal::new(false),
             picking: RwSignal::new(false),
             pointer: RwSignal::new(None),
+            preview: RwSignal::new(None),
         }
     }
 }
@@ -497,16 +499,41 @@ fn Canvas() -> impl IntoView {
     });
 
     let shown = Memo::new(move |_| shown(ctx, canvas));
+
+    // Picking a hotspot needs the art itself.
+    Effect::new(move |_| {
+        if canvas.picking.get() {
+            canvas.preview.set(None);
+        }
+    });
+
+    // Rendered only while chosen, and again as the cursor changes.
+    let preview = Memo::new(move |previous: Option<&Option<Preview>>| {
+        if let Some(Some(previous)) = previous {
+            files::revoke(&previous.url);
+        }
+        let index = canvas.preview.get()?;
+        let name = ctx.selected.get()?;
+        let frame = canvas.frame.get();
+        ctx.analysis.with(|analysis| {
+            let artwork = analysis.as_ref()?.artwork.get(&name)?;
+            render_preview(artwork, index, frame)
+        })
+    });
+
+    // What's on the canvas, in its own units: source units for the art,
+    // pixels for a preview.
+    let extent = move || match preview.get() {
+        Some(preview) => Some(preview.size as f64),
+        None => shown.with(|shown| shown.as_ref().map(|s| s.width.max(s.height))),
+    };
     let zoom = move || {
         let zoom = canvas.zoom.get();
         if zoom > 0.0 {
             return zoom;
         }
-        shown.with(|shown| {
-            shown.as_ref().map_or(8.0, |shown| {
-                let fit = 440.0 / shown.width.max(shown.height).max(1.0);
-                fit.floor().clamp(1.0, 32.0)
-            })
+        extent().map_or(8.0, |extent| {
+            (440.0 / extent.max(1.0)).floor().clamp(1.0, 32.0)
         })
     };
 
@@ -536,9 +563,20 @@ fn Canvas() -> impl IntoView {
         canvas.picking.set(false);
     };
 
-    let checkbox = move |label: &'static str, signal: RwSignal<bool>| {
+    let checkbox = move |label: &'static str, signal: RwSignal<bool>, disabled: Signal<bool>| {
         view! {
-            <label class="check"><input type="checkbox" prop:checked=signal on:change=move |ev| signal.set(event_target_checked(&ev))/>{label}</label>
+            <label class="check" class:disabled=disabled><input type="checkbox" prop:checked=signal disabled=disabled on:change=move |ev| signal.set(event_target_checked(&ev))/>{label}</label>
+        }
+    };
+    let previewing = Signal::derive(move || canvas.preview.get().is_some());
+
+    // The hotspot's crosshair and label, at `x`, `y` on screen.
+    let hotspot_marks = move |x: f64, y: f64, label: String| {
+        view! {
+            <div class="hotspot-line vertical" style=format!("left:{x}px")></div>
+            <div class="hotspot-line horizontal" style=format!("top:{y}px")></div>
+            <div class="hotspot-ring" style=format!("left:{x}px;top:{y}px")></div>
+            <span class="hotspot-label mono" style=format!("left:{}px;top:{}px", x + 10.0, y - 22.0)>{label}</span>
         }
     };
 
@@ -547,7 +585,8 @@ fn Canvas() -> impl IntoView {
             <span class="muted">"Scale"</span>
             <div class="segmented">
                 {move || shown.get().map(|shown| shown.scales).unwrap_or_default().into_iter().enumerate().map(|(index, label)| view! {
-                    <button class="segment" class:active=move || canvas.scale.get() == index
+                    <button class="segment" class:active=move || canvas.scale.get() == index && !previewing.get()
+                        disabled=previewing
                         on:click=move |_| { canvas.scale.set(index); canvas.frame.set(0); }>{label}</button>
                 }).collect_view()}
             </div>
@@ -559,146 +598,140 @@ fn Canvas() -> impl IntoView {
                 <span class="mono small">{move || shown.with(|s| s.as_ref().map(|s| format!("{} / {}", canvas.frame.get() + 1, s.frames)))}</span>
             </Show>
             <span class="separator"></span>
-            {checkbox("Grid", canvas.grid)}
-            {checkbox("Crop", canvas.crop)}
-            {checkbox("Hotspot", canvas.hotspot)}
+            {checkbox("Grid", canvas.grid, Signal::stored(false))}
+            {checkbox("Crop", canvas.crop, previewing)}
+            {checkbox("Hotspot", canvas.hotspot, Signal::stored(false))}
             <span class="spacer"></span>
+            <label class="muted" for="preview">"Preview as"</label>
+            <select id="preview" class="input"
+                prop:value=move || canvas.preview.get().map_or("source".to_string(), |index| index.to_string())
+                on:change=move |ev| canvas.preview.set(event_target_value(&ev).parse().ok())>
+                <option value="source">"Source"</option>
+                {PREVIEWS.iter().enumerate().map(|(index, label)| view! {
+                    <option value=index.to_string()>{*label}</option>
+                }).collect_view()}
+            </select>
             <label class="muted" for="zoom">"Zoom"</label>
             <select id="zoom" class="input" on:change=move |ev| canvas.zoom.set(event_target_value(&ev).parse().unwrap_or(0.0))>
                 <option value="0">"Fit"</option>
-                {[2.0, 4.0, 8.0, 10.0, 16.0, 24.0, 32.0].into_iter().map(|zoom| view! {
+                {[1.0, 2.0, 4.0, 8.0, 10.0, 16.0, 24.0, 32.0].into_iter().map(|zoom| view! {
                     <option value=zoom.to_string()>{format!("{}%", zoom * 100.0)}</option>
                 }).collect_view()}
             </select>
         </div>
         <div class="canvas-area">
-            {move || match shown.get() {
-                None => view! { <p class="empty">"Select a cursor, or fix the problems below to see its art."</p> }.into_any(),
-                Some(shown) => {
-                    let zoom = zoom();
-                    let width = shown.width * zoom;
-                    let height = shown.height * zoom;
-                    let grid = canvas.grid.get() && zoom >= 4.0;
-                    view! {
-                        <div class="stage checker" class:picking=move || canvas.picking.get()
-                            style=format!("width:{width}px;height:{height}px")
-                            on:click=click
-                            on:mousemove=move |ev| canvas.pointer.set(Some(units(&ev)))
-                            on:mouseleave=move |_| canvas.pointer.set(None)>
-                            {shown.url.clone().map(|src| view! {
-                                <img class="art" src=src alt=format!("{}, {}", shown.cursor, shown.path)
-                                    style=format!("width:{width}px;height:{height}px")/>
-                            })}
-                            <Show when=move || grid>
-                                <div class="pixel-grid" style=format!("background-size:{zoom}px {zoom}px")></div>
-                            </Show>
-                            {(canvas.crop.get()).then(|| shown.bounds.map(|(x, y, w, h)| view! {
-                                <div class="crop" style=format!("left:{}px;top:{}px;width:{}px;height:{}px", x * zoom, y * zoom, w * zoom, h * zoom)>
-                                    <span class="crop-label mono">{format!("crop {}×{}", number(w), number(h))}</span>
-                                </div>
-                            }))}
-                            {canvas.hotspot.get().then(|| {
-                                let x = shown.hotspot.x * zoom;
-                                let y = shown.hotspot.y * zoom;
-                                view! {
-                                    <div class="hotspot-line vertical" style=format!("left:{x}px")></div>
-                                    <div class="hotspot-line horizontal" style=format!("top:{y}px")></div>
-                                    <div class="hotspot-ring" style=format!("left:{x}px;top:{y}px")></div>
-                                    <span class="hotspot-label mono" style=format!("left:{}px;top:{}px", x + 10.0, y - 22.0)>
-                                        {format!("hotspot {}", hotspot_text(Hotspot::new(shown.hotspot.x * shown.scale, shown.hotspot.y * shown.scale)))}
-                                    </span>
-                                }
-                            })}
-                        </div>
-                    }.into_any()
+            {move || {
+                let zoom = zoom();
+                let grid = canvas.grid.get() && zoom >= 4.0;
+                let stage = move |side: (f64, f64), art: AnyView, marks: AnyView| view! {
+                    <div class="stage checker" class:picking=move || canvas.picking.get()
+                        style=format!("width:{}px;height:{}px", side.0, side.1)
+                        on:click=click
+                        on:mousemove=move |ev| canvas.pointer.set(Some(units(&ev)))
+                        on:mouseleave=move |_| canvas.pointer.set(None)>
+                        {art}
+                        <Show when=move || grid>
+                            <div class="pixel-grid" style=format!("background-size:{zoom}px {zoom}px")></div>
+                        </Show>
+                        {marks}
+                    </div>
+                };
+                match (preview.get(), shown.get()) {
+                    (_, None) => view! { <p class="empty">"Select a cursor, or fix the problems below to see its art."</p> }.into_any(),
+                    (Some(preview), Some(shown)) => {
+                        let side = preview.size as f64 * zoom;
+                        let art = view! {
+                            <img class="art" src=preview.url.clone() alt=format!("{} as rendered", shown.cursor)
+                                style=format!("width:{side}px;height:{side}px")/>
+                        }.into_any();
+                        let (x, y) = preview.hotspot;
+                        let marks = canvas.hotspot.get()
+                            .then(|| hotspot_marks(x as f64 * zoom, y as f64 * zoom, format!("hotspot {x}, {y}")))
+                            .into_any();
+                        stage((side, side), art, marks).into_any()
+                    }
+                    (None, Some(shown)) => {
+                        let width = shown.width * zoom;
+                        let height = shown.height * zoom;
+                        let art = shown.url.clone().map(|src| view! {
+                            <img class="art" src=src alt=format!("{}, {}", shown.cursor, shown.path)
+                                style=format!("width:{width}px;height:{height}px")/>
+                        }).into_any();
+                        let crop = canvas.crop.get().then(|| shown.bounds.map(|(x, y, w, h)| view! {
+                            <div class="crop" style=format!("left:{}px;top:{}px;width:{}px;height:{}px", x * zoom, y * zoom, w * zoom, h * zoom)>
+                                <span class="crop-label mono">{format!("crop {}×{}", number(w), number(h))}</span>
+                            </div>
+                        }));
+                        let hotspot = canvas.hotspot.get().then(|| hotspot_marks(
+                            shown.hotspot.x * zoom,
+                            shown.hotspot.y * zoom,
+                            format!("hotspot {}", hotspot_text(Hotspot::new(shown.hotspot.x * shown.scale, shown.hotspot.y * shown.scale))),
+                        ));
+                        stage((width, height), art, view! { {crop} {hotspot} }.into_any()).into_any()
+                    }
                 }
             }}
-            <div class="canvas-caption muted small">
-                {move || shown.get().map(|shown| format!(
-                    "{} · {} × {} units{} · reloads when the window regains focus",
+        </div>
+        <div class="canvas-status mono small">
+            {move || match (preview.get(), shown.get()) {
+                (_, None) => String::new(),
+                (Some(preview), Some(_)) => format!(
+                    "{} · {} × {} px, as the target writes it",
+                    PREVIEWS[canvas.preview.get().unwrap_or_default()], preview.size, preview.size,
+                ),
+                (None, Some(shown)) => format!(
+                    "{} · {} × {} units{}",
                     shown.path, number(shown.width), number(shown.height),
                     if shown.path.ends_with(".svg") { " · SVG, re-rendered per size" } else { "" },
-                ))}
-                <span class="spacer"></span>
-                <span class="mono">{move || canvas.pointer.get().map(|(x, y)| format!("pointer {}, {}", number(x), number(y)))}</span>
-                <span class="mono">{move || format!("{}%", zoom() * 100.0)}</span>
-            </div>
+                ),
+            }}
+            <span class="spacer"></span>
+            <span>{move || canvas.pointer.get().map(|(x, y)| {
+                let unit = if previewing.get() { "px" } else { "" };
+                format!("pointer {}, {}{unit}", number(x.floor()), number(y.floor()))
+            })}</span>
+            <span>{move || format!("{}%", zoom() * 100.0)}</span>
         </div>
     }
 }
 
-/// A rendered size of a cursor for one target.
+/// What the canvas can show instead of the art: each target's render at
+/// the sizes people see most.
+const PREVIEWS: [&str; 6] = [
+    "Windows 32 px",
+    "Windows 64 px",
+    "Xcursor 24 px",
+    "Xcursor 48 px",
+    "MaCursor @2x",
+    "Web 1x",
+];
+
+/// A cursor rendered as one of [`PREVIEWS`], at real size.
 #[derive(Clone, PartialEq)]
-struct Sample {
-    label: String,
+struct Preview {
     size: u32,
+    /// In pixels.
+    hotspot: (u32, u32),
     url: String,
 }
 
-fn samples(artwork: &Artwork, frame: usize) -> Vec<Sample> {
+fn render_preview(artwork: &Artwork, preview: usize, frame: usize) -> Option<Preview> {
     let base = artwork.base_size();
-    let rendered = [
-        ("Windows", 32, artwork.render_nominal(32, 32)),
-        ("Windows", 64, artwork.render_nominal(64, 32)),
-        ("Xcursor", 24, artwork.render_nominal(24, 24)),
-        ("Xcursor", 48, artwork.render_nominal(48, 24)),
-        ("MaCursor @2x", base * 2, artwork.render(2.0, base * 2)),
-        ("Web 1x", base, artwork.render(1.0, base)),
-    ];
-    rendered
-        .into_iter()
-        .filter_map(|(label, size, frames)| {
-            let frame = frames.get(frame.min(frames.len().saturating_sub(1)))?;
-            let png = encode_png(&frame.bitmap).ok()?;
-            Some(Sample {
-                label: format!("{label} · {size}"),
-                size,
-                url: files::object_url(&png, "image/png"),
-            })
-        })
-        .collect()
-}
-
-#[component]
-fn Rendered() -> impl IntoView {
-    let ctx = expect_context::<Ctx>();
-    let canvas = expect_context::<CanvasState>();
-    let samples = Memo::new(move |previous: Option<&Vec<Sample>>| {
-        for sample in previous.into_iter().flatten() {
-            files::revoke(&sample.url);
-        }
-        let name = ctx.selected.get();
-        let frame = canvas.frame.get();
-        ctx.analysis
-            .with(|analysis| {
-                let artwork = analysis.as_ref()?.artwork.get(name.as_ref()?)?;
-                Some(samples(artwork, frame))
-            })
-            .unwrap_or_default()
-    });
-
-    view! {
-        <div class="rendered">
-            <div class="pane-header">
-                <span class="section-title">"Rendered"</span>
-                <span class="muted small">"what each target writes, at real size, on light and dark"</span>
-            </div>
-            <div class="samples">
-                <For each=move || samples.get() key=|sample| sample.url.clone() children=|sample| {
-                    let style = format!("width:{0}px;height:{0}px", sample.size);
-                    view! {
-                        <figure class="sample">
-                            <div class="sample-pair">
-                                <span class="sample-box light" style=style.clone()><img src=sample.url.clone() alt=""/></span>
-                                <span class="sample-box dark" style=style><img src=sample.url.clone() alt=""/></span>
-                            </div>
-                            <figcaption class="mono small muted">{sample.label.clone()}</figcaption>
-                        </figure>
-                    }
-                }/>
-            </div>
-        </div>
-    }
+    let frames = match preview {
+        0 => artwork.render_nominal(32, 32),
+        1 => artwork.render_nominal(64, 32),
+        2 => artwork.render_nominal(24, 24),
+        3 => artwork.render_nominal(48, 24),
+        4 => artwork.render(2.0, base * 2),
+        _ => artwork.render(1.0, base),
+    };
+    let frame = frames.get(frame.min(frames.len().saturating_sub(1)))?;
+    let png = encode_png(&frame.bitmap).ok()?;
+    Some(Preview {
+        size: frame.bitmap.width,
+        hotspot: frame.hotspot,
+        url: files::object_url(&png, "image/png"),
+    })
 }
 
 #[component]
