@@ -20,15 +20,9 @@ pub fn export(build: &Build, output: &mut dyn ProjectStore) -> Result<Vec<Warnin
     used.sort();
     used.dedup();
 
-    let mut warnings = build.unused(&fills);
-
     let cursors = used
         .iter()
-        .map(|&cursor| {
-            let (entry, warning) = cursor_entry(build, cursor)?;
-            warnings.extend(warning);
-            Ok((cursor, entry))
-        })
+        .map(|&cursor| Ok((cursor, cursor_entry(build, cursor)?)))
         .collect::<Result<Vec<_>, Error>>()?;
 
     let theme = Theme {
@@ -57,10 +51,25 @@ pub fn export(build: &Build, output: &mut dyn ProjectStore) -> Result<Vec<Warnin
         encode::theme(&theme).as_bytes(),
     )?;
 
-    Ok(warnings)
+    Ok(warnings(build))
 }
 
-fn cursor_entry(build: &Build, cursor: &str) -> Result<(Cursor, Option<Warning>), Error> {
+pub(super) fn warnings(build: &Build) -> Vec<Warning> {
+    let fills = roles::fill::<Role>(build.project, Target::MaCursor);
+    let mut used: Vec<&str> = fills.iter().map(|fill| fill.cursor.as_str()).collect();
+    used.sort();
+    used.dedup();
+
+    let mut warnings = build.unused(&fills);
+    warnings.extend(
+        used.into_iter()
+            .filter(|cursor| build.artwork[*cursor].is_animated())
+            .filter_map(|cursor| build.uniform_duration(cursor).1),
+    );
+    warnings
+}
+
+fn cursor_entry(build: &Build, cursor: &str) -> Result<Cursor, Error> {
     let artwork = &build.artwork[cursor];
     let points = artwork.base_size();
 
@@ -73,9 +82,9 @@ fn cursor_entry(build: &Build, cursor: &str) -> Result<(Cursor, Option<Warning>)
         .collect::<Result<_, _>>()
         .map_err(render_error(cursor))?;
 
-    let (duration_ms, warning) = match artwork.is_animated() {
-        true => build.uniform_duration(cursor),
-        false => (1000, None),
+    let duration_ms = match artwork.is_animated() {
+        true => build.uniform_duration(cursor).0,
+        false => 1000,
     };
 
     let entry = Cursor {
@@ -86,7 +95,7 @@ fn cursor_entry(build: &Build, cursor: &str) -> Result<(Cursor, Option<Warning>)
         representations,
     };
 
-    Ok((entry, warning))
+    Ok(entry)
 }
 
 fn stack_vertically<'a>(bitmaps: impl Iterator<Item = &'a Bitmap>) -> Bitmap {

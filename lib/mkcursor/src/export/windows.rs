@@ -37,7 +37,11 @@ pub fn export(build: &Build, output: &mut dyn ProjectStore) -> Result<Vec<Warnin
     let inf = encode::install_inf(&build.project.metadata.name, &slot_files);
     write(output, "install.inf", &inf_bytes(&inf))?;
 
-    Ok(build.unused(&fills))
+    Ok(warnings(build))
+}
+
+pub(super) fn warnings(build: &Build) -> Vec<Warning> {
+    build.unused(&roles::fill::<Role>(build.project, Target::Windows))
 }
 
 /// Setup reads INF files in the ANSI code page unless they are UTF-16 with a

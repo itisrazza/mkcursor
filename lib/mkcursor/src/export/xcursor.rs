@@ -50,5 +50,9 @@ pub fn export(build: &Build, output: &mut dyn ProjectStore) -> Result<Vec<Warnin
         }
     }
 
-    Ok(build.unused(&fills))
+    Ok(warnings(build))
+}
+
+pub(super) fn warnings(build: &Build) -> Vec<Warning> {
+    build.unused(&roles::fill::<Role>(build.project, Target::Xcursor))
 }

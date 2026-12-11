@@ -119,6 +119,17 @@ impl<'a> Build<'a> {
         Ok(Self { project, artwork })
     }
 
+    /// What [`export`](Build::export) would warn about for `target`, without
+    /// rendering or writing anything.
+    pub fn warnings(&self, target: Target) -> Vec<Warning> {
+        match target {
+            Target::Windows => windows::warnings(self),
+            Target::MaCursor => macursor::warnings(self),
+            Target::Xcursor => xcursor::warnings(self),
+            Target::Web => web::warnings(self),
+        }
+    }
+
     /// Writes the target's files into `output` and returns any warnings.
     pub fn export(
         &self,

@@ -1,7 +1,11 @@
 use std::fmt::Write;
 
 use super::{Build, Error, Warning, file_name, render_error, write};
-use crate::{io::ProjectStore, render::encode_png, roles};
+use crate::{
+    io::ProjectStore,
+    render::{Artwork, encode_png},
+    roles,
+};
 
 const SCALES: &[u32] = &[1, 2];
 
@@ -18,21 +22,7 @@ pub fn export(build: &Build, output: &mut dyn ProjectStore) -> Result<Vec<Warnin
             .unwrap_or_default()
     );
 
-    let mut warnings = Vec::new();
-
-    // Cursors that only claim other targets' roles aren't for the web.
-    let cursors = build
-        .artwork
-        .iter()
-        .filter(|(cursor, _)| !roles::is_target_only(build.project, cursor));
-
-    for (cursor, artwork) in cursors {
-        if artwork.is_animated() {
-            warnings.push(Warning::StaticOnly {
-                cursor: cursor.clone(),
-            });
-        }
-
+    for (cursor, artwork) in web_cursors(build) {
         let base = file_name(cursor);
         let images = SCALES
             .iter()
@@ -71,7 +61,24 @@ pub fn export(build: &Build, output: &mut dyn ProjectStore) -> Result<Vec<Warnin
     }
 
     write(output, "cursors.css", css.as_bytes())?;
-    Ok(warnings)
+    Ok(warnings(build))
+}
+
+/// Cursors that only claim other targets' roles aren't for the web.
+fn web_cursors<'a>(build: &'a Build) -> impl Iterator<Item = (&'a String, &'a Artwork)> {
+    build
+        .artwork
+        .iter()
+        .filter(|(cursor, _)| !roles::is_target_only(build.project, cursor))
+}
+
+pub(super) fn warnings(build: &Build) -> Vec<Warning> {
+    web_cursors(build)
+        .filter(|(_, artwork)| artwork.is_animated())
+        .map(|(cursor, _)| Warning::StaticOnly {
+            cursor: cursor.clone(),
+        })
+        .collect()
 }
 
 fn css_identifier(name: &str) -> String {

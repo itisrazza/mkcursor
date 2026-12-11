@@ -95,6 +95,48 @@ impl Target {
     }
 }
 
+/// One of a target's roles, for frontends that list them.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RoleInfo {
+    /// The role's name, as `target.<key>` claims it.
+    pub name: &'static str,
+    /// Assignments that fill the role: its direct match first, then
+    /// fallbacks. Empty for roles only a claim can fill.
+    pub sources: &'static [Assignment],
+    /// What the target calls the role, where it has a name for people.
+    pub description: Option<&'static str>,
+}
+
+impl Target {
+    /// The target's roles, in the target's order.
+    pub fn roles(self) -> Vec<RoleInfo> {
+        fn infos<S: Slot>(description: fn(S) -> Option<&'static str>) -> Vec<RoleInfo> {
+            S::ALL
+                .iter()
+                .map(|&slot| RoleInfo {
+                    name: slot.name(),
+                    sources: slot.sources(),
+                    description: description(slot),
+                })
+                .collect()
+        }
+
+        match self {
+            Target::Windows => infos::<windows::Role>(|role| Some(role.meaning())),
+            Target::MaCursor => infos::<macursor::Role>(|_| None),
+            Target::Xcursor => infos::<xcursor::Role>(|_| None),
+            Target::Web => Assignment::ALL
+                .iter()
+                .map(|assignment| RoleInfo {
+                    name: assignment.name(),
+                    sources: std::slice::from_ref(assignment),
+                    description: None,
+                })
+                .collect(),
+        }
+    }
+}
+
 impl fmt::Display for Target {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(self.name())
@@ -145,6 +187,22 @@ mod tests {
         for (name, expected) in cases {
             assert_eq!(name.parse::<Target>(), expected, "{name:?}");
         }
+    }
+
+    #[test]
+    fn roles_match_role_names() {
+        for &target in Target::ALL {
+            let names: Vec<&str> = target.roles().iter().map(|role| role.name).collect();
+            assert_eq!(names, target.role_names(), "{target}");
+        }
+
+        let pin = Target::Windows
+            .roles()
+            .into_iter()
+            .find(|role| role.name == "pin")
+            .expect("Windows has a pin role");
+        assert_eq!(pin.sources, &[]);
+        assert_eq!(pin.description, Some("Location select"));
     }
 
     #[test]
