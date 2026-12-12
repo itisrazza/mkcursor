@@ -10,6 +10,7 @@ use mkcursor::{
         project::{CursorDef, Hotspot as CorePoint, Roles, ScaleDef},
     },
     cursor::{Cursor, Display, Hotspot},
+    export::{Rendition, renditions},
     render::{Artwork, encode_png},
     target::Target,
 };
@@ -39,6 +40,20 @@ fn image_url(ctx: Ctx, path: &str) -> Option<String> {
         let data = session.files.get(path)?;
         Some(files::file_url(path, data))
     })
+}
+
+/// Whether every frame is an SVG, which renders sharp at any size rather
+/// than being drawn for one scale.
+fn is_vector(display: &Display) -> bool {
+    display.paths().iter().all(|path| {
+        path.extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("svg"))
+    })
+}
+
+/// The label for a cursor's own image: SVGs scale themselves.
+fn base_label(display: &Display) -> &'static str {
+    if is_vector(display) { "Auto" } else { "1×" }
 }
 
 fn number(value: f64) -> String {
@@ -344,8 +359,9 @@ struct CanvasState {
     playing: RwSignal<bool>,
     picking: RwSignal<bool>,
     pointer: RwSignal<Option<(f64, f64)>>,
-    /// Which of [`PREVIEWS`] the canvas shows; `None` shows the art itself.
-    preview: RwSignal<Option<usize>>,
+    /// Which target's image the canvas shows, by its index in
+    /// [`renditions`]; `None` shows the art itself.
+    preview: RwSignal<Option<(Target, usize)>>,
 }
 
 impl CanvasState {
@@ -443,7 +459,7 @@ fn shown(ctx: Ctx, canvas: CanvasState) -> Option<Shown> {
             hotspot: Hotspot::new(hotspot.x / scale, hotspot.y / scale),
             bounds,
             frames: paths.len(),
-            scales: std::iter::once("1×".to_string())
+            scales: std::iter::once(base_label(&cursor.display).to_string())
                 .chain(
                     cursor
                         .scales
@@ -512,12 +528,12 @@ fn Canvas() -> impl IntoView {
         if let Some(Some(previous)) = previous {
             files::revoke(&previous.url);
         }
-        let index = canvas.preview.get()?;
+        let (target, index) = canvas.preview.get()?;
         let name = ctx.selected.get()?;
         let frame = canvas.frame.get();
         ctx.analysis.with(|analysis| {
             let artwork = analysis.as_ref()?.artwork.get(&name)?;
-            render_preview(artwork, index, frame)
+            render_preview(artwork, target, index, frame)
         })
     });
 
@@ -569,6 +585,19 @@ fn Canvas() -> impl IntoView {
         }
     };
     let previewing = Signal::derive(move || canvas.preview.get().is_some());
+    // Every target's sizes, the same for every cursor in the set.
+    let options = Memo::new(move |_| {
+        let name = ctx.selected.get();
+        ctx.analysis.with(|analysis| {
+            let artwork = analysis.as_ref()?.artwork.get(name.as_ref()?)?;
+            Some(
+                Target::ALL
+                    .iter()
+                    .map(|&target| (target, renditions(target, artwork)))
+                    .collect::<Vec<_>>(),
+            )
+        })
+    });
 
     // The hotspot's crosshair and label, at `x`, `y` on screen.
     let hotspot_marks = move |x: f64, y: f64, label: String| {
@@ -604,11 +633,15 @@ fn Canvas() -> impl IntoView {
             <span class="spacer"></span>
             <label class="muted" for="preview">"Preview as"</label>
             <select id="preview" class="input"
-                prop:value=move || canvas.preview.get().map_or("source".to_string(), |index| index.to_string())
-                on:change=move |ev| canvas.preview.set(event_target_value(&ev).parse().ok())>
+                prop:value=move || canvas.preview.get().map_or("source".to_string(), |(target, index)| format!("{}:{index}", target.key()))
+                on:change=move |ev| canvas.preview.set(parse_preview(&event_target_value(&ev)))>
                 <option value="source">"Source"</option>
-                {PREVIEWS.iter().enumerate().map(|(index, label)| view! {
-                    <option value=index.to_string()>{*label}</option>
+                {move || options.get().unwrap_or_default().into_iter().map(|(target, renditions)| view! {
+                    <optgroup label=target.name()>
+                        {renditions.into_iter().enumerate().map(|(index, rendition)| view! {
+                            <option value=format!("{}:{index}", target.key())>{rendition_label(target, &rendition)}</option>
+                        }).collect_view()}
+                    </optgroup>
                 }).collect_view()}
             </select>
             <label class="muted" for="zoom">"Zoom"</label>
@@ -676,8 +709,8 @@ fn Canvas() -> impl IntoView {
             {move || match (preview.get(), shown.get()) {
                 (_, None) => String::new(),
                 (Some(preview), Some(_)) => format!(
-                    "{} · {} × {} px, as the target writes it",
-                    PREVIEWS[canvas.preview.get().unwrap_or_default()], preview.size, preview.size,
+                    "{} {} × {} px at {}% display scaling, as the target writes it",
+                    preview.target.name(), preview.size, preview.size, percent(preview.scaling),
                 ),
                 (None, Some(shown)) => format!(
                     "{} · {} × {} units{}",
@@ -695,40 +728,55 @@ fn Canvas() -> impl IntoView {
     }
 }
 
-/// What the canvas can show instead of the art: each target's render at
-/// the sizes people see most.
-const PREVIEWS: [&str; 6] = [
-    "Windows 32 px",
-    "Windows 64 px",
-    "Xcursor 24 px",
-    "Xcursor 48 px",
-    "MaCursor @2x",
-    "Web 1x",
-];
+/// A display scaling as people set it: 1.0 is 100%.
+fn percent(scaling: f64) -> String {
+    format!("{}", (scaling * 100.0).round())
+}
 
-/// A cursor rendered as one of [`PREVIEWS`], at real size.
+fn rendition_label(target: Target, rendition: &Rendition) -> String {
+    format!(
+        "{} {} px · {}%",
+        target.name(),
+        rendition.size,
+        percent(rendition.scaling)
+    )
+}
+
+/// Reads an option of the "Preview as" list: `<target key>:<index>`.
+fn parse_preview(value: &str) -> Option<(Target, usize)> {
+    let (key, index) = value.split_once(':')?;
+    let target = Target::ALL
+        .iter()
+        .copied()
+        .find(|target| target.key() == key)?;
+    Some((target, index.parse().ok()?))
+}
+
+/// A cursor as a target writes it, at real size.
 #[derive(Clone, PartialEq)]
 struct Preview {
+    target: Target,
     size: u32,
+    scaling: f64,
     /// In pixels.
     hotspot: (u32, u32),
     url: String,
 }
 
-fn render_preview(artwork: &Artwork, preview: usize, frame: usize) -> Option<Preview> {
-    let base = artwork.base_size();
-    let frames = match preview {
-        0 => artwork.render_nominal(32, 32),
-        1 => artwork.render_nominal(64, 32),
-        2 => artwork.render_nominal(24, 24),
-        3 => artwork.render_nominal(48, 24),
-        4 => artwork.render(2.0, base * 2),
-        _ => artwork.render(1.0, base),
-    };
+fn render_preview(
+    artwork: &Artwork,
+    target: Target,
+    index: usize,
+    frame: usize,
+) -> Option<Preview> {
+    let rendition = *renditions(target, artwork).get(index)?;
+    let frames = rendition.render(artwork);
     let frame = frames.get(frame.min(frames.len().saturating_sub(1)))?;
     let png = encode_png(&frame.bitmap).ok()?;
     Some(Preview {
-        size: frame.bitmap.width,
+        target,
+        size: rendition.size,
+        scaling: rendition.scaling,
         hotspot: frame.hotspot,
         url: files::object_url(&png, "image/png"),
     })
@@ -896,6 +944,9 @@ fn CursorInspector(name: String, analysis: Rc<Analysis>) -> impl IntoView {
         }
     };
 
+    let vector = cursor
+        .as_ref()
+        .is_some_and(|cursor| is_vector(&cursor.display));
     let scales: Vec<(String, String, Hotspot, bool)> = cursor
         .as_ref()
         .map(|cursor| {
@@ -1063,7 +1114,9 @@ fn CursorInspector(name: String, analysis: Rc<Analysis>) -> impl IntoView {
         }}
 
         <div class="section-title bar">"Scales"</div>
-        {if scales.is_empty() {
+        {if scales.is_empty() && vector {
+            view! { <p class="note">"Auto: SVGs are rendered sharp at every size. Save "<span class="mono">"<file>@2x.svg"</span>" or "<span class="mono">".png"</span>" next to it only to draw a scale differently."</p> }.into_any()
+        } else if scales.is_empty() {
             view! { <p class="note">"Only 1×. Save "<span class="mono">"<file>@2x.png"</span>" next to an image to draw a scale yourself; other sizes are rendered from the nearest one."</p> }.into_any()
         } else {
             view! {
