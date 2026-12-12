@@ -3,10 +3,19 @@ use mkcursor_core::{
     macursor::{Cursor, Role, Theme, encode},
 };
 
-use super::{Build, Error, Warning, file_name, render_error, write};
+use super::{Build, Error, Rendition, Warning, file_name, render_error, write};
+use crate::render::Artwork;
 use crate::{io::ProjectStore, render::encode_png, roles, target::Target};
 
 const SCALES: &[u32] = &[1, 2, 5, 10];
+
+/// What [`export`] writes for each cursor.
+pub(super) fn renditions(artwork: &Artwork) -> Vec<Rendition> {
+    SCALES
+        .iter()
+        .map(|&scale| Rendition::scaled(artwork, scale))
+        .collect()
+}
 
 pub fn export(build: &Build, output: &mut dyn ProjectStore) -> Result<Vec<Warning>, Error> {
     let metadata = &build.project.metadata;
@@ -73,10 +82,10 @@ fn cursor_entry(build: &Build, cursor: &str) -> Result<Cursor, Error> {
     let artwork = &build.artwork[cursor];
     let points = artwork.base_size();
 
-    let representations = SCALES
+    let representations = renditions(artwork)
         .iter()
-        .map(|scale| {
-            let frames = artwork.render(*scale as f64, points * scale);
+        .map(|rendition| {
+            let frames = rendition.render(artwork);
             encode_png(&stack_vertically(frames.iter().map(|frame| &frame.bitmap)))
         })
         .collect::<Result<_, _>>()

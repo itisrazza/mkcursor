@@ -1,6 +1,6 @@
 use std::fmt::Write;
 
-use super::{Build, Error, Warning, file_name, render_error, write};
+use super::{Build, Error, Rendition, Warning, file_name, render_error, write};
 use crate::{
     io::ProjectStore,
     render::{Artwork, encode_png},
@@ -8,6 +8,14 @@ use crate::{
 };
 
 const SCALES: &[u32] = &[1, 2];
+
+/// What [`export`] writes for each cursor.
+pub(super) fn renditions(artwork: &Artwork) -> Vec<Rendition> {
+    SCALES
+        .iter()
+        .map(|&scale| Rendition::scaled(artwork, scale))
+        .collect()
+}
 
 pub fn export(build: &Build, output: &mut dyn ProjectStore) -> Result<Vec<Warning>, Error> {
     let metadata = &build.project.metadata;
@@ -26,14 +34,13 @@ pub fn export(build: &Build, output: &mut dyn ProjectStore) -> Result<Vec<Warnin
         let base = file_name(cursor);
         let images = SCALES
             .iter()
-            .map(|&scale| {
+            .zip(renditions(artwork))
+            .map(|(&scale, rendition)| {
                 let file = match scale {
                     1 => format!("{base}.png"),
                     scale => format!("{base}@{scale}x.png"),
                 };
-                let frame = artwork
-                    .render(scale as f64, artwork.base_size() * scale)
-                    .swap_remove(0);
+                let frame = rendition.render(artwork).swap_remove(0);
                 let png = encode_png(&frame.bitmap).map_err(render_error(cursor))?;
                 write(output, &file, &png)?;
                 Ok((scale, file))

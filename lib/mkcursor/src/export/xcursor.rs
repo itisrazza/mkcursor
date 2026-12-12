@@ -2,13 +2,22 @@ use std::path::PathBuf;
 
 use mkcursor_core::xcursor::{Role, encode};
 
-use super::{Build, Error, Warning, file_name, write};
+use super::{Build, Error, Rendition, Warning, file_name, render_by_frame, write};
+use crate::render::Artwork;
 use crate::{io::ProjectStore, roles, target::Target};
 
 /// Common cursor sizes across GNOME, KDE and XFCE scaling settings.
 const SIZES: &[u32] = &[24, 32, 48, 64, 96];
 /// The default `XCURSOR_SIZE`.
 pub(crate) const NOMINAL: u32 = 24;
+
+/// What [`export`] writes for each cursor.
+pub(super) fn renditions(artwork: &Artwork) -> Vec<Rendition> {
+    SIZES
+        .iter()
+        .map(|&size| Rendition::nominal(artwork, size, NOMINAL))
+        .collect()
+}
 
 pub fn export(build: &Build, output: &mut dyn ProjectStore) -> Result<Vec<Warning>, Error> {
     let metadata = &build.project.metadata;
@@ -30,10 +39,10 @@ pub fn export(build: &Build, output: &mut dyn ProjectStore) -> Result<Vec<Warnin
     let encoded = used
         .iter()
         .map(|&cursor| {
-            (
-                cursor,
-                encode::cursor(&build.artwork[cursor].render_steps(SIZES, NOMINAL)),
-            )
+            (cursor, {
+                let artwork = &build.artwork[cursor];
+                encode::cursor(&render_by_frame(artwork, &renditions(artwork)))
+            })
         })
         .collect::<Vec<_>>();
 

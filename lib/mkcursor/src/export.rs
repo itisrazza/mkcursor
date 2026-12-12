@@ -1,7 +1,7 @@
 use std::{fmt, path::PathBuf};
 
 use indexmap::IndexMap;
-use mkcursor_core::Slot;
+use mkcursor_core::{Frame, Slot};
 
 use crate::{
     io::ProjectStore,
@@ -15,6 +15,64 @@ mod macursor;
 mod web;
 pub(crate) mod windows;
 pub(crate) mod xcursor;
+
+/// One image size a target writes for a cursor, and the display scaling it
+/// serves.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Rendition {
+    /// The image's width and height in pixels.
+    pub size: u32,
+    /// The display scaling it's drawn for: 1.0 at 100%.
+    pub scaling: f64,
+    /// Pixels per source unit.
+    scale: f64,
+}
+
+impl Rendition {
+    /// For targets with fixed sizes, where `nominal` is the size at 100%.
+    /// Art too big for `nominal` is shrunk to fit, as
+    /// [`Artwork::render_nominal`] does.
+    fn nominal(artwork: &Artwork, size: u32, nominal: u32) -> Self {
+        Self {
+            size,
+            scaling: size as f64 / nominal as f64,
+            scale: size as f64 / nominal.max(artwork.base_size()) as f64,
+        }
+    }
+
+    /// For targets that scale the 1x image size by a whole factor.
+    fn scaled(artwork: &Artwork, scale: u32) -> Self {
+        Self {
+            size: artwork.base_size() * scale,
+            scaling: scale as f64,
+            scale: scale as f64,
+        }
+    }
+
+    /// Every frame, as the target writes it.
+    pub fn render(&self, artwork: &Artwork) -> Vec<Frame> {
+        artwork.render(self.scale, self.size)
+    }
+}
+
+/// Renders each of `renditions`, grouped by frame: the first frame at every
+/// size, then the second, and so on.
+fn render_by_frame(artwork: &Artwork, renditions: &[Rendition]) -> Vec<Vec<Frame>> {
+    let by_size: Vec<Vec<Frame>> = renditions.iter().map(|r| r.render(artwork)).collect();
+    (0..by_size.first().map_or(0, Vec::len))
+        .map(|step| by_size.iter().map(|frames| frames[step].clone()).collect())
+        .collect()
+}
+
+/// The images `target` writes for `artwork`, smallest first.
+pub fn renditions(target: Target, artwork: &Artwork) -> Vec<Rendition> {
+    match target {
+        Target::Windows => windows::renditions(artwork),
+        Target::MaCursor => macursor::renditions(artwork),
+        Target::Xcursor => xcursor::renditions(artwork),
+        Target::Web => web::renditions(artwork),
+    }
+}
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {

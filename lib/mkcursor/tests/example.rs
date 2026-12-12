@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use mkcursor::{
-    export::{Build, Warning},
+    export::{Build, Warning, renditions},
     io::MemoryStore,
     project::Project,
     target::Target,
@@ -124,4 +124,44 @@ fn web_stylesheet_has_a_class_per_cursor() {
         assert_eq!(&file(&output, &format!("{cursor}@2x.png"))[1..4], b"PNG");
     }
     assert!(css.contains("url(\"progress.png\") 0 9, progress;"));
+}
+
+#[test]
+fn renditions_list_each_size_and_the_scaling_it_serves() {
+    let project = example_project();
+    let build = Build::new(&project).expect("example artwork loads");
+    // The example's set extent is 32 units.
+    let artwork = &build.artwork["default"];
+    let cases: [(Target, &[(u32, f64)]); 4] = [
+        (
+            Target::Windows,
+            &[(32, 1.0), (48, 1.5), (64, 2.0), (96, 3.0), (128, 4.0)],
+        ),
+        (
+            Target::MaCursor,
+            &[(32, 1.0), (64, 2.0), (160, 5.0), (320, 10.0)],
+        ),
+        (
+            Target::Xcursor,
+            &[
+                (24, 1.0),
+                (32, 4.0 / 3.0),
+                (48, 2.0),
+                (64, 8.0 / 3.0),
+                (96, 4.0),
+            ],
+        ),
+        (Target::Web, &[(32, 1.0), (64, 2.0)]),
+    ];
+    for (target, expected) in cases {
+        let got: Vec<(u32, f64)> = renditions(target, artwork)
+            .iter()
+            .map(|rendition| (rendition.size, rendition.scaling))
+            .collect();
+        assert_eq!(got, expected, "{target:?}");
+        for rendition in renditions(target, artwork) {
+            let frame = &rendition.render(artwork)[0];
+            assert_eq!(frame.bitmap.width, rendition.size, "{target:?}");
+        }
+    }
 }
