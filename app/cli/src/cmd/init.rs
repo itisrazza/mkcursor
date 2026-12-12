@@ -42,6 +42,7 @@ pub fn run(ctx: Context, args: Args) -> anyhow::Result<()> {
         name,
         author: args.author,
         license: args.license,
+        build: None,
         cursors: IndexMap::from([(
             "default".to_string(),
             CursorDef {

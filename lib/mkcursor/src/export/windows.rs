@@ -1,12 +1,21 @@
 use mkcursor_core::windows::{Animation, CursorFrame, Role, encode};
 
-use super::{Build, Error, Warning, file_name, write};
+use super::{Build, Error, Rendition, Warning, file_name, render_by_frame, write};
+use crate::render::Artwork;
 use crate::{io::ProjectStore, roles, target::Target};
 
 /// Sizes Windows picks from as the cursor size setting changes.
 const SIZES: &[u32] = &[32, 48, 64, 96, 128];
 /// The size of a cursor at 100% scale.
 pub(crate) const NOMINAL: u32 = 32;
+
+/// What [`export`] writes for each cursor.
+pub(super) fn renditions(artwork: &Artwork) -> Vec<Rendition> {
+    SIZES
+        .iter()
+        .map(|&size| Rendition::nominal(artwork, size, NOMINAL))
+        .collect()
+}
 
 pub fn export(build: &Build, output: &mut dyn ProjectStore) -> Result<Vec<Warning>, Error> {
     let fills = roles::fill::<Role>(build.project, Target::Windows);
@@ -37,7 +46,11 @@ pub fn export(build: &Build, output: &mut dyn ProjectStore) -> Result<Vec<Warnin
     let inf = encode::install_inf(&build.project.metadata.name, &slot_files);
     write(output, "install.inf", &inf_bytes(&inf))?;
 
-    Ok(build.unused(&fills))
+    Ok(warnings(build))
+}
+
+pub(super) fn warnings(build: &Build) -> Vec<Warning> {
+    build.unused(&roles::fill::<Role>(build.project, Target::Windows))
 }
 
 /// Setup reads INF files in the ANSI code page unless they are UTF-16 with a
@@ -59,8 +72,7 @@ fn write_cursor(
     output: &mut dyn ProjectStore,
 ) -> Result<String, Error> {
     let artwork = &build.artwork[cursor];
-    let steps: Vec<Vec<CursorFrame>> = artwork
-        .render_steps(SIZES, NOMINAL)
+    let steps: Vec<Vec<CursorFrame>> = render_by_frame(artwork, &renditions(artwork))
         .into_iter()
         .map(|sizes| sizes.into_iter().map(CursorFrame::from).collect())
         .collect();

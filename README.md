@@ -30,7 +30,7 @@ mkcursor --project path/to/project init --author "Your Name"
 mkcursor --project path/to/project build
 ```
 
-`--project` defaults to the current folder. `mkcursor map` shows which cursor each target will use for each role. `build` writes one folder per target into `<project>/output`, named after the target. Pass `--output` to write elsewhere, and `--target` to build only some targets.
+`--project` defaults to the current folder. `mkcursor map` shows which cursor each target will use for each role. `build` writes one folder per target into `<project>/output`, named after the target. The project's [`[build]` table](#build-settings) can change both; `--output` and `--target` override it for one run.
 
 The [`example`](example) folder is a small project to try it on.
 
@@ -59,11 +59,22 @@ It reads:
 
 It writes the images as PNGs, with a `mkcursor.toml` that gives each cursor the same roles. The project is named after the pack. `--into` must not already hold a project.
 
+## Apps
+
+The same compiler comes as an app, for the web and the desktop, for when a window is easier than a terminal. It opens a project folder and shows each cursor's art with its hotspot and crop, what every target will render, which cursor fills each role and why, and every problem as you change things. Changes are saved into `mkcursor.toml`, keeping your comments, so the command line and CI build exactly what you see.
+
+It never edits art: keep drawing in your own tools, and the app picks up saved changes when its window comes back into focus.
+
+- **Web**: build it with `just web` and serve `app/web/dist`, or run `just web-serve`. Everything runs in your browser and files stay on your device. Chromium-based browsers open folders in place; others work on uploads and save zips.
+- **Desktop**: `just desktop` runs it, `just desktop-bundle` makes an installer for your system. It's the web app in a native window, reading and writing folders directly.
+
+Both can also import packs, and build packs as downloads. See [docs/development.md](docs/development.md#apps) for what building them needs.
+
 ## Drawing cursors
 
 Draw each cursor at its real size: one unit of the source canvas becomes one pixel at 100% scale (one point on macOS). SVGs are re-rendered for each size, so they stay sharp on high-DPI displays; PNGs are upscaled.
 
-Leave as much empty canvas as you like. mkcursor crops each cursor to its visible pixels (shadows included), then pads the set up to the smallest standard size that fits its largest cursor (16, 24, 32, 48, 64, 96, 128 or 256).
+Leave as much empty canvas as you like. mkcursor crops each cursor to its visible pixels (shadows included), rounded out to whole pixels so nothing is resampled at a fraction, then pads the set up to the smallest standard size that fits its largest cursor (16, 24, 32, 48, 64, 96, 128 or 256).
 
 ## Project file
 
@@ -88,6 +99,11 @@ assign = "progress"
 hotspot = [23, 23]
 frames = ["busy-1.svg", "busy-2.svg", "busy-3.svg"]
 frame-duration = 80       # milliseconds
+
+# Optional: what `mkcursor build` builds, and where.
+[build]
+targets = ["windows", "xcursor"]
+output = "dist"
 ```
 
 Each cursor accepts:
@@ -101,6 +117,17 @@ Each cursor accepts:
 | `frame-duration` | How long each frame shows, in milliseconds. Defaults to 100. |
 | `target.<target>` | Roles on one target this cursor claims, as a name or a list. Targets with their own roles are `windows`, `macursor` and `xcursor`. |
 | `scales."<scale>"` | An image drawn for another scale: `file` or `frames`, and `hotspot` in that image's pixels. See below. |
+
+### Build settings
+
+The `[build]` table keeps build settings with the project, so the command line, the apps and CI build the same thing:
+
+| Key | Meaning |
+| --- | --- |
+| `targets` | Keys of the targets to build: `windows`, `macursor`, `xcursor` and `web`. Defaults to every target. |
+| `output` | The folder to write the packs into, relative to the project. Defaults to `output`. |
+
+`mkcursor build --target` and `--output` override them for one run.
 
 ### Images drawn for other scales
 
@@ -165,3 +192,5 @@ Licensed under either of
 - MIT License ([LICENSE-MIT](LICENSE-MIT))
 
 at your option.
+
+The apps bundle [Nunito Sans](https://github.com/Fonthausen/NunitoSans) and [Ioskeley Mono](https://github.com/ahatem/IoskeleyMono), both under the SIL Open Font License 1.1; their licences are in [app/web/assets/fonts](app/web/assets/fonts).

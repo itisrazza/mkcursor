@@ -1,0 +1,36 @@
+[package]
+name = "mkcursor-web"
+description = "The mkcursor app: a web UI for the browser and the desktop shell"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+publish = false
+
+[dependencies]
+console_error_panic_hook = "0.1.7"
+indexmap.workspace = true
+js-sys = "0.3"
+leptos = { version = "0.8.23", features = ["csr"] }
+mkcursor.workspace = true
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+web-sys = { version = "0.3", features = [
+    "Blob",
+    "BlobPropertyBag",
+    "DomRect",
+    "Element",
+    "HtmlElement",
+    "HtmlInputElement",
+    "HtmlSelectElement",
+    "HtmlTextAreaElement",
+    "KeyboardEvent",
+    "MediaQueryList",
+    "MouseEvent",
+    "Storage",
+    "Url",
+    "Window",
+] }
+zip = { version = "9.9.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }

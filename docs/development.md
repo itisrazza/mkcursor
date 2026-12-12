@@ -4,6 +4,7 @@
 
 - The latest stable Rust, with the `wasm32-unknown-unknown` target for `just check-wasm`.
 - [`just`](https://github.com/casey/just) runs everything below; `just` alone lists the recipes.
+- For the apps: [`trunk`](https://trunkrs.dev) builds `app/web`, and the [Tauri CLI](https://tauri.app/reference/cli/) (`cargo install tauri-cli --version '^2'`) runs and bundles `app/desktop`. The desktop app also needs the system's web view libraries; on Linux, see [Tauri's prerequisites](https://tauri.app/start/prerequisites/) (`libwebkit2gtk-4.1-dev` and friends).
 - Optional, for the checks CI runs: [`cargo-llvm-cov`](https://github.com/taiki-e/cargo-llvm-cov), [`cargo-deny`](https://github.com/EmbarkStudios/cargo-deny) and [`cargo-semver-checks`](https://github.com/obi1kenobi/cargo-semver-checks).
 
 ## Recipes
@@ -14,13 +15,28 @@
 | `just fmt` | Formats the code. |
 | `just lint` | Checks formatting, Clippy and rustdoc, with warnings as errors. |
 | `just test` | Runs the tests. |
-| `just check-wasm` | Checks `mkcursor` builds for `wasm32-unknown-unknown`. |
-| `just coverage` | Runs the tests with coverage, failing under 85% of lines. |
+| `just check-wasm` | Checks `mkcursor` and the app build for `wasm32-unknown-unknown`. |
+| `just coverage` | Runs the tests with coverage, failing under 85% of lines. The app is left out: most of it is UI. |
 | `just deny` | Checks dependencies' licences, advisories and sources (`deny.toml`). |
 | `just semver` | Checks the public API against the latest crates.io release. |
 | `just package` | Packages and verifies each crate as `cargo publish` would, without uploading. |
 | `just example` | Builds `example/` into `example/output`. |
 | `just contrib [path]` | Builds every set in a [mkcursor-contrib](https://github.com/itisrazza/mkcursor-contrib) checkout (default `../mkcursor-contrib`). |
+| `just web` | Builds the app into `app/web/dist`. |
+| `just web-serve` | Serves the app at `http://localhost:8080`, rebuilding on changes. |
+| `just desktop` | Runs the desktop app, rebuilding the web app on changes. |
+| `just desktop-bundle` | Bundles the desktop app for this system (installers under `app/desktop/target/release/bundle`). |
+| `just desktop-check` | Builds the web app, then formats, lints and tests the desktop shell. |
+
+## Apps
+
+`app/web` is an ordinary workspace member, so `just lint` and `just test` cover it natively; its tests stick to logic that doesn't need a browser. `just check-wasm` checks it for the browser and `just web` builds it.
+
+`app/desktop` builds on its own, with its own `Cargo.lock`, because Tauri needs the system's web view libraries and the web app's `dist` folder to compile. Keeping it out of the workspace keeps `just test` working on machines without them. Its commands only move files; anything about cursors belongs in `app/web` or the library.
+
+Dependencies are optimised even in debug builds (`[profile.dev.package."*"]` in both `Cargo.toml`s): decoding and rendering images unoptimised is slow enough to make the app lag. The workspace's own crates stay unoptimised, so they rebuild quickly.
+
+To try a change in the browser, `just web-serve`. Folder access needs a Chromium-based browser; others fall back to uploads and zip downloads. `Try the example` on the start screen opens `example/` from inside the app.
 
 ## CI
 
@@ -31,8 +47,10 @@
 | Format, lint and docs | `just lint` |
 | Test, on Linux, Windows and macOS | `just test`, `just example` |
 | Check for browsers | `just check-wasm` |
+| Web app | `just web`, keeping `dist` as an artifact of the run |
+| Desktop app, on Linux, Windows and macOS | `just desktop-check` |
 | Coverage | `just coverage`, with the summary on the run's page |
-| Dependencies | `just deny` |
+| Dependencies | `just deny`, for the workspace (the desktop shell's Tauri dependencies aren't checked) |
 | Release readiness | `just semver`, `just package` |
 | Build mkcursor-contrib | `just contrib`, against contrib's `main` |
 

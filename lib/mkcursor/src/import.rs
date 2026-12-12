@@ -229,6 +229,7 @@ pub fn write<S: Slot>(pack: &Pack<S>, store: &mut dyn ProjectStore) -> Result<Ve
         name: pack.name.clone(),
         author: pack.author.clone(),
         license: None,
+        build: None,
         cursors,
     };
     put(store, PROJECT_FILE.into(), manifest.to_toml()?.as_bytes())?;

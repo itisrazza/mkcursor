@@ -58,6 +58,52 @@ jobs:
           tool: just
       - run: just check-wasm
 
+  web:
+    name: Web app
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2.9.3
+      - uses: taiki-e/install-action@v2.90.18
+        with:
+          tool: just,trunk
+      - run: just web
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mkcursor-web
+          path: app/web/dist
+
+  desktop:
+    name: Desktop app (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2.9.3
+        with:
+          workspaces: |
+            .
+            app/desktop
+      - name: Install the web view's libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev
+      - uses: taiki-e/install-action@v2.90.18
+        with:
+          tool: just,trunk
+      - run: just desktop-check
+
   coverage:
     name: Coverage
     runs-on: ubuntu-latest

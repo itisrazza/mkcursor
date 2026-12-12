@@ -1,4 +1,9 @@
-use std::path::{Path, PathBuf};
+use std::{
+    collections::HashMap,
+    hash::{DefaultHasher, Hash, Hasher},
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
 use image::{ImageEncoder, RgbaImage, codecs::png::PngEncoder, imageops::FilterType};
 use mkcursor_core::{Bitmap, Frame};
@@ -33,10 +38,11 @@ pub enum Error {
     EncodePng(#[source] image::ImageError),
 }
 
-/// A decoded source image.
+/// A decoded source image. Clones share the decoded image.
+#[derive(Clone)]
 pub enum Source {
-    Svg(Box<usvg::Tree>),
-    Raster(RgbaImage),
+    Svg(Arc<usvg::Tree>),
+    Raster(Arc<RgbaImage>),
 }
 
 impl Source {
@@ -45,25 +51,26 @@ impl Source {
             path: path.to_path_buf(),
             source,
         })?;
+        Self::decode(path, &data)
+    }
 
+    /// Decodes an image's bytes; `path` only decides the format and names
+    /// it in errors.
+    pub fn decode(path: &Path, data: &[u8]) -> Result<Self, Error> {
         let is_svg = path
             .extension()
             .is_some_and(|extension| extension.eq_ignore_ascii_case("svg"));
 
         let source = if is_svg {
-            usvg::Tree::from_data(
-                &data,
-                &usvg::Options::default(),
-                &usvg::Resolvers::default(),
-            )
-            .map(|tree| Source::Svg(Box::new(tree)))
-            .map_err(|source| Error::Svg {
-                path: path.to_path_buf(),
-                source,
-            })?
+            usvg::Tree::from_data(data, &usvg::Options::default(), &usvg::Resolvers::default())
+                .map(|tree| Source::Svg(Arc::new(tree)))
+                .map_err(|source| Error::Svg {
+                    path: path.to_path_buf(),
+                    source,
+                })?
         } else {
-            image::load_from_memory(&data)
-                .map(|image| Source::Raster(image.into_rgba8()))
+            image::load_from_memory(data)
+                .map(|image| Source::Raster(Arc::new(image.into_rgba8())))
                 .map_err(|source| Error::Image {
                     path: path.to_path_buf(),
                     source,
@@ -107,7 +114,7 @@ impl Source {
             Source::Raster(image) => {
                 let scaled = |value: u32| ((value as f64 * scale).round() as u32).max(1);
                 let resized = image::imageops::resize(
-                    image,
+                    image.as_ref(),
                     scaled(image.width()),
                     scaled(image.height()),
                     FilterType::Lanczos3,
@@ -214,17 +221,100 @@ impl Region {
             height: (self.y + self.height).max(other.y + other.height) - y,
         }
     }
+
+    /// The smallest region of whole units holding this one. Art drawn on
+    /// whole units then stays on the pixel grid at every whole scale,
+    /// instead of shifting by a fraction of a pixel and blurring.
+    fn whole(self) -> Region {
+        let floor = |value: f64| (value + SCALE_TOLERANCE).floor();
+        let ceil = |value: f64| (value - SCALE_TOLERANCE).ceil();
+        let (x, y) = (floor(self.x), floor(self.y));
+        Region {
+            x,
+            y,
+            width: ceil(self.x + self.width) - x,
+            height: ceil(self.y + self.height) - y,
+        }
+    }
 }
 
 /// Square sizes, in 1x pixels or points, that cropped art is padded up to.
 pub const STANDARD_SIZES: &[u32] = &[16, 24, 32, 48, 64, 96, 128, 256];
 
 /// One scale's decoded images, a frame each.
+#[derive(Clone)]
 pub struct ScaledSources {
     pub scale: f64,
     pub sources: Vec<Source>,
     /// In these images' pixels.
     pub hotspot: Hotspot,
+}
+
+/// A decoded image and the bounds of its visible content.
+type Measured = (Source, Option<Region>);
+
+/// Decoded images kept between builds, so a project can change without
+/// decoding and measuring its art again. An image is decoded again only
+/// when its file's bytes change.
+#[derive(Clone, Default)]
+pub struct Images {
+    decoded: HashMap<PathBuf, Decoded>,
+}
+
+#[derive(Clone)]
+struct Decoded {
+    fingerprint: (usize, u64),
+    source: Source,
+    bounds: Option<Region>,
+}
+
+impl Images {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The image at `path` with its [`content_bounds`](Source::content_bounds),
+    /// decoded only if it isn't held as it is in `store`.
+    pub fn load(&mut self, store: &dyn ProjectStore, path: &Path) -> Result<Measured, Error> {
+        let data = store.get(path).map_err(|source| Error::Read {
+            path: path.to_path_buf(),
+            source,
+        })?;
+        let mut hasher = DefaultHasher::new();
+        data.hash(&mut hasher);
+        let fingerprint = (data.len(), hasher.finish());
+
+        if let Some(decoded) = self.decoded.get(path)
+            && decoded.fingerprint == fingerprint
+        {
+            return Ok((decoded.source.clone(), decoded.bounds));
+        }
+        let source = Source::decode(path, &data)?;
+        let bounds = source.content_bounds();
+        self.decoded.insert(
+            path.to_path_buf(),
+            Decoded {
+                fingerprint,
+                source: source.clone(),
+                bounds,
+            },
+        );
+        Ok((source, bounds))
+    }
+
+    /// Forgets images whose paths fail `keep`, such as ones no cursor uses.
+    pub fn retain(&mut self, mut keep: impl FnMut(&Path) -> bool) {
+        self.decoded.retain(|path, _| keep(path));
+    }
+
+    /// How many images are held.
+    pub fn len(&self) -> usize {
+        self.decoded.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.decoded.is_empty()
+    }
 }
 
 /// A cursor's decoded images, ready to be rendered at any size.
@@ -236,6 +326,7 @@ pub struct ScaledSources {
 ///
 /// Images drawn for a scale are used at that scale; other scales scale down
 /// the next larger image, or up the largest.
+#[derive(Clone)]
 pub struct Artwork {
     pub durations: Vec<u32>,
     pub hotspot: Hotspot,
@@ -247,11 +338,21 @@ pub struct Artwork {
 
 impl Artwork {
     pub fn load(store: &dyn ProjectStore, cursor: &Cursor) -> Result<Self, Error> {
-        let load = |display: &Display| {
+        Self::load_with(store, cursor, &mut Images::new())
+    }
+
+    /// [`load`](Artwork::load), decoding only images `images` doesn't
+    /// already hold as they are in `store`.
+    pub fn load_with(
+        store: &dyn ProjectStore,
+        cursor: &Cursor,
+        images: &mut Images,
+    ) -> Result<Self, Error> {
+        let mut load = |display: &Display| {
             display
                 .paths()
                 .into_iter()
-                .map(|path| Source::load(store, path))
+                .map(|path| images.load(store, path))
                 .collect::<Result<Vec<_>, Error>>()
         };
         let durations = match &cursor.display {
@@ -261,20 +362,11 @@ impl Artwork {
                 .map(|frame| frame.duration_ms as u32)
                 .collect(),
         };
-        let scales = cursor
-            .scales
-            .iter()
-            .map(|scaled| {
-                Ok(ScaledSources {
-                    scale: scaled.scale,
-                    sources: load(&scaled.display)?,
-                    hotspot: scaled.hotspot,
-                })
-            })
-            .collect::<Result<_, Error>>()?;
-
-        let frames = load(&cursor.display)?.into_iter().zip(durations).collect();
-        Ok(Self::with_scales(frames, cursor.hotspot, scales))
+        let mut images = vec![(1.0, load(&cursor.display)?, cursor.hotspot)];
+        for scaled in &cursor.scales {
+            images.push((scaled.scale, load(&scaled.display)?, scaled.hotspot));
+        }
+        Ok(Self::assemble(images, durations))
     }
 
     pub fn new(frames: Vec<(Source, u32)>, hotspot: Hotspot) -> Self {
@@ -287,13 +379,49 @@ impl Artwork {
         scales: Vec<ScaledSources>,
     ) -> Self {
         let (sources, durations): (Vec<Source>, Vec<u32>) = frames.into_iter().unzip();
-        let mut images: Vec<ScaledSources> = std::iter::once(ScaledSources {
-            scale: 1.0,
-            sources,
-            hotspot,
-        })
-        .chain(scales)
-        .collect();
+        let measure = |sources: Vec<Source>| {
+            sources
+                .into_iter()
+                .map(|source| {
+                    let bounds = source.content_bounds();
+                    (source, bounds)
+                })
+                .collect()
+        };
+        let images = std::iter::once((1.0, measure(sources), hotspot))
+            .chain(
+                scales
+                    .into_iter()
+                    .map(|image| (image.scale, measure(image.sources), image.hotspot)),
+            )
+            .collect();
+        Self::assemble(images, durations)
+    }
+
+    /// Builds from each scale's images with their measured
+    /// [`content_bounds`](Source::content_bounds), 1x first.
+    fn assemble(measured: Vec<(f64, Vec<Measured>, Hotspot)>, durations: Vec<u32>) -> Self {
+        let hotspot = measured[0].2;
+        let mut art = Vec::new();
+        let mut images: Vec<ScaledSources> = measured
+            .into_iter()
+            .map(|(scale, frames, hotspot)| {
+                let (sources, bounds): (Vec<Source>, Vec<Option<Region>>) =
+                    frames.into_iter().unzip();
+                // Every scale's art fits the crop, in 1x units.
+                art.extend(
+                    bounds
+                        .into_iter()
+                        .flatten()
+                        .map(|region| region.scaled(1.0 / scale)),
+                );
+                ScaledSources {
+                    scale,
+                    sources,
+                    hotspot,
+                }
+            })
+            .collect();
         images.sort_by(|a, b| a.scale.total_cmp(&b.scale));
 
         let point = |hotspot: Hotspot| Region {
@@ -303,17 +431,6 @@ impl Artwork {
             height: 0.0,
         };
 
-        // Every scale's art fits the crop, in 1x units.
-        let art: Vec<Region> = images
-            .iter()
-            .flat_map(|image| {
-                image
-                    .sources
-                    .iter()
-                    .filter_map(Source::content_bounds)
-                    .map(|region| region.scaled(1.0 / image.scale))
-            })
-            .collect();
         let hotspots = images
             .iter()
             .map(|image| point(image.hotspot).scaled(1.0 / image.scale));
@@ -338,7 +455,8 @@ impl Artwork {
             })
         } else {
             bounds
-        };
+        }
+        .whole();
 
         Self {
             durations,
@@ -352,6 +470,12 @@ impl Artwork {
     /// The source units the padded image must hold.
     pub fn extent(&self) -> f64 {
         self.extent
+    }
+
+    /// The source units this cursor's own crop needs, whatever extent it
+    /// is padded to.
+    pub fn own_extent(&self) -> f64 {
+        self.bounds.width.max(self.bounds.height)
     }
 
     /// Pads to fit `extent` instead of this cursor's own size.
@@ -656,14 +780,62 @@ mod tests {
                 hotspot: Hotspot::new(3.0, 3.0),
             }],
         );
-        // The empty 2x image reaches 1.5 units in, so the crop starts there.
-        assert_eq!(artwork.bounds.x, 1.5);
+        // The empty 2x image reaches 1.5 units in; the crop rounds out to
+        // the whole unit before it.
+        assert_eq!(artwork.bounds.x, 1.0);
 
         let frame = &artwork.render(1.0, 8)[0];
         let (x, y) = frame.hotspot;
         // The hotspot sits one pixel inside the art's corner, as drawn.
         assert_eq!(pixel(&frame.bitmap, x - 1, y - 1), [255; 4]);
         assert_eq!(pixel(&frame.bitmap, x - 2, y - 2), [0; 4]);
+    }
+
+    #[test]
+    fn images_decode_again_only_when_files_change() {
+        let mut store = store_with("a.svg", SQUARE.as_bytes());
+        let mut images = Images::new();
+        let (_, first) = images.load(&store, Path::new("a.svg")).unwrap();
+        assert_eq!(first.map(|region| region.x), Some(24.0));
+        assert_eq!(images.load(&store, Path::new("a.svg")).unwrap().1, first);
+        assert_eq!(images.len(), 1);
+
+        let moved = SQUARE.replace(r#"x="24""#, r#"x="8""#);
+        store.put(Path::new("a.svg"), moved.as_bytes()).unwrap();
+        let (_, second) = images.load(&store, Path::new("a.svg")).unwrap();
+        assert_eq!(
+            second.map(|region| region.x),
+            Some(8.0),
+            "the new bytes are decoded"
+        );
+
+        images.retain(|path| path != Path::new("a.svg"));
+        assert!(images.is_empty());
+    }
+
+    #[test]
+    fn crops_to_whole_units() {
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32">
+            <rect x="10.3" y="4.5" width="5" height="11.2" fill="#000"/>
+        </svg>"##;
+        let source =
+            Source::load(&store_with("a.svg", svg.as_bytes()), Path::new("a.svg")).unwrap();
+        let artwork = Artwork::new(vec![(source, 0)], Hotspot::new(10.5, 4.5));
+        assert_eq!(
+            artwork.bounds,
+            Region {
+                x: 10.0,
+                y: 4.0,
+                width: 6.0,
+                height: 12.0,
+            },
+            "fractional edges round outwards"
+        );
+
+        // Edges on whole units stay put.
+        let artwork = square_artwork(Hotspot::new(24.0, 24.0));
+        assert_eq!(artwork.bounds.x, 24.0);
+        assert_eq!(artwork.extent(), 24.0);
     }
 
     #[test]

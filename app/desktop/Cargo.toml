@@ -1,11 +1,31 @@
 [package]
 name = "mkcursor-desktop"
-version.workspace = true
-edition.workspace = true
-license.workspace = true
-repository.workspace = true
-readme.workspace = true
-keywords.workspace = true
+version = "0.2.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
 publish = false
+description = "The mkcursor app for the desktop: the web app in a native window, with folder access"
+
+# Kept out of the workspace: Tauri needs the system's web view libraries and
+# the web app's `dist` to compile. See docs/development.md.
+[workspace]
+
+[build-dependencies]
+tauri-build = { version = "2.8.0", features = [] }
 
 [dependencies]
+serde_json = "1"
+tauri = { version = "2.13.0", features = [] }
+tauri-plugin-dialog = "2.9.0"
+tauri-plugin-opener = "2.7.3"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
+
+# Decoding and rendering images is slow unoptimised, which makes debug
+# builds of the apps sluggish. Optimise dependencies only, so our own code
+# stays quick to rebuild and debug.
+[profile.dev.package."*"]
+opt-level = 3

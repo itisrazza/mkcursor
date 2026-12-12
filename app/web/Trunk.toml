@@ -1,0 +1,8 @@
+# Builds the app with `trunk build` (see the justfile's `web` recipes). The
+# desktop shell serves the same `dist`.
+
+[build]
+target = "index.html"
+dist = "dist"
+# Relative, so the desktop shell and any web host can serve it from any path.
+public_url = "./"

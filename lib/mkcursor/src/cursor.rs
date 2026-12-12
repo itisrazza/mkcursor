@@ -1,8 +1,11 @@
 use std::path::PathBuf;
 
 use indexmap::IndexMap;
-use mkcursor_core::Assignment;
+use mkcursor_core::{Assignment, project::CursorDef};
 
+/// A cursor of an open project: its settings as written, and what they
+/// resolve to. Change it through [`Project`](crate::project::Project), which
+/// keeps the two in step.
 #[derive(Debug, Clone)]
 pub struct Cursor {
     pub display: Display,
@@ -12,6 +15,18 @@ pub struct Cursor {
     pub claims: IndexMap<String, Vec<String>>,
     /// Images drawn for scales other than 1x, smallest first.
     pub scales: Vec<ScaledDisplay>,
+    /// The settings as the project file would hold them.
+    pub(crate) definition: CursorDef,
+    /// Its name in the project file as last read or committed; `None` for
+    /// a cursor added since.
+    pub(crate) committed_as: Option<String>,
+}
+
+impl Cursor {
+    /// The cursor's settings as written: what's left out takes its default.
+    pub fn definition(&self) -> &CursorDef {
+        &self.definition
+    }
 }
 
 /// A cursor's image drawn for one scale.

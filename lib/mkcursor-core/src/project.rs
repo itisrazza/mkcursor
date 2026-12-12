@@ -28,8 +28,26 @@ pub struct ProjectFile {
     pub name: String,
     pub author: String,
     pub license: Option<String>,
+    /// How `mkcursor build` and the apps build the project, unless told
+    /// otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub build: Option<BuildDef>,
     #[serde(default)]
     pub cursors: IndexMap<String, CursorDef>,
+}
+
+/// The `[build]` table: build settings kept with the project. Command-line
+/// options override each one.
+#[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BuildDef {
+    /// Keys of the targets to build. Defaults to every target.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub targets: Option<Vec<String>>,
+    /// Where to write the packs, relative to the project folder. Defaults to
+    /// `output`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub output: Option<PathBuf>,
 }
 
 impl TryFrom<&[u8]> for ProjectFile {
@@ -53,7 +71,7 @@ impl ProjectFile {
     }
 }
 
-#[derive(Debug, Default, Serialize, Deserialize)]
+#[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "kebab-case")]
 pub struct CursorDef {
     /// Defaults to the assignment matching the cursor's name.
@@ -81,7 +99,7 @@ pub struct CursorDef {
 }
 
 /// One scale's image, overriding what naming convention would find.
-#[derive(Debug, Default, Serialize, Deserialize)]
+#[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "kebab-case")]
 pub struct ScaleDef {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -162,9 +180,21 @@ mod tests {
             [cursors.text]
             scales.2 = { file = "text-big.png" }
             scales."1.5" = { hotspot = [3, 4] }
+
+            [build]
+            targets = ["windows", "web"]
+            output = "dist"
             "#,
         )
         .expect("project parses");
+
+        assert_eq!(
+            project.build,
+            Some(BuildDef {
+                targets: Some(vec!["windows".into(), "web".into()]),
+                output: Some(PathBuf::from("dist")),
+            })
+        );
 
         let default = &project.cursors["default"];
         assert_eq!(default.hotspot, Some(Hotspot { x: 23.0, y: 23.5 }));
@@ -207,6 +237,8 @@ mod tests {
                 "[cursors.x]\nscales.2 = { image = \"a.png\" }",
             ),
             ("role is not a string", "[cursors.x]\ntarget.windows = 1"),
+            ("unknown build key", "[build]\nformats = [\"web\"]"),
+            ("targets is not a list", "[build]\ntargets = \"web\""),
         ];
         for (description, body) in cases {
             assert!(parse(&format!("{HEADER}{body}")).is_err(), "{description}");

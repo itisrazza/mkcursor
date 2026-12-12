@@ -1,12 +1,12 @@
 use std::{fmt, path::PathBuf};
 
 use indexmap::IndexMap;
-use mkcursor_core::Slot;
+use mkcursor_core::{Frame, Slot};
 
 use crate::{
     io::ProjectStore,
     project::Project,
-    render::Artwork,
+    render::{Artwork, Images},
     roles::{self, Fill},
     target::Target,
 };
@@ -15,6 +15,64 @@ mod macursor;
 mod web;
 pub(crate) mod windows;
 pub(crate) mod xcursor;
+
+/// One image size a target writes for a cursor, and the display scaling it
+/// serves.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Rendition {
+    /// The image's width and height in pixels.
+    pub size: u32,
+    /// The display scaling it's drawn for: 1.0 at 100%.
+    pub scaling: f64,
+    /// Pixels per source unit.
+    scale: f64,
+}
+
+impl Rendition {
+    /// For targets with fixed sizes, where `nominal` is the size at 100%.
+    /// Art too big for `nominal` is shrunk to fit, as
+    /// [`Artwork::render_nominal`] does.
+    fn nominal(artwork: &Artwork, size: u32, nominal: u32) -> Self {
+        Self {
+            size,
+            scaling: size as f64 / nominal as f64,
+            scale: size as f64 / nominal.max(artwork.base_size()) as f64,
+        }
+    }
+
+    /// For targets that scale the 1x image size by a whole factor.
+    fn scaled(artwork: &Artwork, scale: u32) -> Self {
+        Self {
+            size: artwork.base_size() * scale,
+            scaling: scale as f64,
+            scale: scale as f64,
+        }
+    }
+
+    /// Every frame, as the target writes it.
+    pub fn render(&self, artwork: &Artwork) -> Vec<Frame> {
+        artwork.render(self.scale, self.size)
+    }
+}
+
+/// Renders each of `renditions`, grouped by frame: the first frame at every
+/// size, then the second, and so on.
+fn render_by_frame(artwork: &Artwork, renditions: &[Rendition]) -> Vec<Vec<Frame>> {
+    let by_size: Vec<Vec<Frame>> = renditions.iter().map(|r| r.render(artwork)).collect();
+    (0..by_size.first().map_or(0, Vec::len))
+        .map(|step| by_size.iter().map(|frames| frames[step].clone()).collect())
+        .collect()
+}
+
+/// The images `target` writes for `artwork`, smallest first.
+pub fn renditions(target: Target, artwork: &Artwork) -> Vec<Rendition> {
+    match target {
+        Target::Windows => windows::renditions(artwork),
+        Target::MaCursor => macursor::renditions(artwork),
+        Target::Xcursor => xcursor::renditions(artwork),
+        Target::Web => web::renditions(artwork),
+    }
+}
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -93,13 +151,18 @@ pub struct Build<'a> {
 
 impl<'a> Build<'a> {
     pub fn new(project: &'a Project) -> Result<Self, Error> {
-        roles::validate(project)?;
+        Self::with_images(project, &mut Images::new())
+    }
 
-        let artwork: IndexMap<String, Artwork> = project
+    /// [`new`](Build::new), decoding only images `images` doesn't already
+    /// hold, and keeping the ones it decodes there for next time.
+    pub fn with_images(project: &'a Project, images: &mut Images) -> Result<Self, Error> {
+        roles::validate(project)?;
+        let artwork = project
             .cursors
             .iter()
             .map(|(name, cursor)| {
-                Artwork::load(project.store.as_ref(), cursor)
+                Artwork::load_with(project.store.as_ref(), cursor, images)
                     .map(|artwork| (name.clone(), artwork))
                     .map_err(|source| Error::Render {
                         cursor: name.clone(),
@@ -107,16 +170,40 @@ impl<'a> Build<'a> {
                     })
             })
             .collect::<Result<_, _>>()?;
+        Self::from_artwork(project, artwork)
+    }
+
+    /// A build from artwork already loaded, one for each of the project's
+    /// cursors, as an app keeps it while a project changes.
+    pub fn from_artwork(
+        project: &'a Project,
+        artwork: IndexMap<String, Artwork>,
+    ) -> Result<Self, Error> {
+        roles::validate(project)?;
 
         // The largest cursor fills the output; the rest keep their size
         // relative to it.
-        let extent = artwork.values().map(Artwork::extent).fold(0.0, f64::max);
+        let extent = artwork
+            .values()
+            .map(Artwork::own_extent)
+            .fold(0.0, f64::max);
         let artwork = artwork
             .into_iter()
             .map(|(name, artwork)| (name, artwork.with_extent(extent)))
             .collect();
 
         Ok(Self { project, artwork })
+    }
+
+    /// What [`export`](Build::export) would warn about for `target`, without
+    /// rendering or writing anything.
+    pub fn warnings(&self, target: Target) -> Vec<Warning> {
+        match target {
+            Target::Windows => windows::warnings(self),
+            Target::MaCursor => macursor::warnings(self),
+            Target::Xcursor => xcursor::warnings(self),
+            Target::Web => web::warnings(self),
+        }
     }
 
     /// Writes the target's files into `output` and returns any warnings.
